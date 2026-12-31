@@ -1165,3 +1165,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** after moss close-up replaces the small flat tuft beads with clearly raised 3D moss clumps clustered over the cushion and around the boulder base, with visible side shading/height and stronger grounding contact shadow; patch reads as volumetric 3D clumps instead of flat green disc. Spec bounds preserved.
 - **FPS cost:** before look harness 94.2 top / 93.4 low; after **93.6 top / 93.7 low** (-0.6 top / +0.3 low FPS -> ~0 cost, within budget); selftest Idle 94.8 FPS / raking 95.1 FPS; build PASS (JS 737.39 kB); selftest **114/114** (moss-patch w0.400 top0.014; moss-twin w0.400 top0.014); zero errors.
 - **Verdict:** PASS (targets + before/after proof embedded). Reset Half-1 (L1b-L3b): 3/3 PASS; reset half-1 pair D13/D14 logged (2 tasks, same parallel block, disjoint scopes, verified yes).
+
+### L5 - PASS (reset revalidation/proof): Quartz sand glint + settled petals
+- **Status:** technique already implemented and committed in earlier L5 (`b8b0984`: quartz roughness 0.24-0.42, 1024 glintMap warm-cream specks, emissive intensity 0.65, 34 instanced pastel settled petals visible Morning/Golden); no further code change after reset; production proof recaptured on the final L3b build.
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![L5 before close-up sand](screenshots/look-L4-noon-closeup-sand.png)
+![L5 after reset close-up sand](screenshots/look-L8-noon-closeup-sand.png)
+
+- **Settled petals proof (final Golden build):** after shows small pink 3D petals resting on sand near edges/bridge/basin, visible in `screenshots/look-L8-golden-top-clean.png` and `look-L8-golden-low-clean.png`; hidden under pine-preset Noon/Moonlit.
+- **FPS cost:** L5 original measured **0 FPS** (100/100); final reset look harness Noon 94.7 top / 93.2 low (total across all techniques <=10 FPS vs M30 100/100).
+- **Verdict:** PASS with embedded visual proof.
