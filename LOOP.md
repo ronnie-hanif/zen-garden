@@ -563,3 +563,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** heightfield min `0.0821` (trough) / max `0.0916` (ridge) -> **9.51 mm** peak-to-trough relief; `startFps=94.7`, `idleFps=94.5`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.7 FPS, raking 95.9 FPS). No code change needed (added `grooves` case to `scripts/loop-shot.mjs`).
 - **Verdict:** PASS.
+
+### M13 - PASS: Rocks show procedural PBR roughness variation and mossy tint
+- **TARGET (before code):** verify stones read as rough PBR surfaces with visible normal/roughness variation (not flat unlit shapes) in close-up, including the stone palette; fix only if a rock looks flat/plastic.
+- **Screenshot:** `screenshots/m13-closeup-rock.png` (hero garden, camera near the large boulder, Noon, HUD hidden) - rough pebbled normal detail across the boulder, broad roughness variation from grey `#8a8d90` to mossy green tint, darker shaded side and contact shadow; companion small rock also textured; sits in the raked ring pattern with basin depression.
+- **Metrics:** `startFps=95.0`, `idleFps=95.7`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.9 FPS). No code change needed.
+- **Verdict:** PASS.
