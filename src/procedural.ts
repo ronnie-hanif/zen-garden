@@ -102,6 +102,8 @@ export interface SandTextures {
   map: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  /** Sparse warm glint specks for quartz grains catching raking light. */
+  glintMap: THREE.CanvasTexture;
 }
 
 /**
@@ -178,11 +180,11 @@ export function createSandTextures(): SandTextures {
       g += shade * 0.95;
       b += shade * 0.82;
       // Mineral flecks: pale quartz (slightly cool, smooth), dark feldspar, warm iron.
-      if (gp < 0.035) {
-        const k = 1.12 + gh * 0.1;
-        r = Math.min(255, r * k * 0.98);
-        g = Math.min(255, g * k);
-        b = Math.min(255, b * k * 1.04);
+      if (gp < 0.045) {
+        const k = 1.16 + gh * 0.12;
+        r = Math.min(248, r * k * 0.98);
+        g = Math.min(248, g * k);
+        b = Math.min(248, b * k * 1.04);
       } else if (gp > 0.965) {
         const k = 0.7 + gh * 0.14;
         r *= k;
@@ -201,8 +203,12 @@ export function createSandTextures(): SandTextures {
 
       // Height: rounded grain domes + ~8 mm grit clusters + soft undulation.
       heights[i] = dome * 0.62 * (0.62 + 0.38 * gh) + cluster * 0.17 + medium * 0.2 + coarse * 0.07 + fine * 0.1;
-      // Roughness: grains vary from satin quartz to matte feldspar; crevices are rougher.
-      rough[i] = 0.82 + (gp - 0.5) * 0.26 + (1 - dome) * 0.08 + (cluster - 0.5) * 0.07;
+      // Roughness: quartz flecks are much smoother so the key light catches glints on them;
+      // feldspar/other grains stay matte and crevices rougher.
+      rough[i] =
+        gp < 0.05
+          ? 0.24 + gh * 0.18 + (1 - dome) * 0.06
+          : 0.84 + (gp - 0.5) * 0.22 + (1 - dome) * 0.09 + (cluster - 0.5) * 0.07;
     }
   }
 
@@ -237,11 +243,33 @@ export function createSandTextures(): SandTextures {
   ctxN.putImageData(imgN, 0, 0);
   ctxR.putImageData(imgR, 0, 0);
 
-  // All three maps share 6x4 tiling so grain albedo, normal and roughness line up exactly.
+  // Sparse procedural glint map (tileable 6x4): tiny warm specks on transparent/dark base
+  // used as an emissive map so quartz grains read as sparkles in raking light. No pure white.
+  const [cg, ctxG] = makeCanvas(1024, 1024);
+  ctxG.clearRect(0, 0, 1024, 1024);
+  const grng = mulberry32(31 * 733 + 19);
+  for (let i = 0; i < 1000; i++) {
+    const x = grng() * 1024;
+    const y = grng() * 1024;
+    // 1024 px per 0.5 m tile -> ~0.5 mm/px; tiny 1-2 px specks read as grain sparkle,
+    // not large white dots. Warm cream quartz, never pure white.
+    const rad = 0.35 + grng() * 0.65;
+    const alpha = 0.28 + grng() * 0.42;
+    const grd = ctxG.createRadialGradient(x, y, 0, x, y, rad * 1.8);
+    grd.addColorStop(0, `rgba(255, 244, 218, ${alpha})`);
+    grd.addColorStop(0.5, `rgba(255, 236, 200, ${alpha * 0.5})`);
+    grd.addColorStop(1, 'rgba(255, 236, 200, 0)');
+    ctxG.fillStyle = grd;
+    ctxG.fillRect(x - rad * 1.8, y - rad * 1.8, rad * 3.6, rad * 3.6);
+  }
+  const glintMap = finishTexture(cg, { srgb: true, repeat: [6, 4] });
+
+  // All maps share 6x4 tiling so grain albedo, normal, roughness and glints line up exactly.
   return {
     map: finishTexture(ca, { srgb: true, repeat: [6, 4] }),
     normalMap: finishTexture(cn, { repeat: [6, 4] }),
     roughnessMap: finishTexture(cr, { repeat: [6, 4] }),
+    glintMap,
   };
 }
 

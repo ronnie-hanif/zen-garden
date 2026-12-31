@@ -16,7 +16,7 @@ import {
   type ObjectCategory,
   type PlacedObject,
 } from './objects';
-import { AtmosphereParticles } from './particles';
+import { AtmosphereParticles, createSettledPetals } from './particles';
 import { createGroundClearingTexture, createSandTextures } from './procedural';
 import { createWorldDressing } from './world';
 import {
@@ -256,6 +256,8 @@ async function boot(): Promise<void> {
   // Ethereal world + atmosphere: silhouettes, overhanging branch, sun halo, drifting particles.
   const world = createWorldDressing(scene);
   const particles = new AtmosphereParticles(scene);
+  const settledPetals = createSettledPetals(SAND_BASE_Y);
+  scene.add(settledPetals);
 
   // Ground beyond the tray: a huge plane carrying one radial clearing gradient (cached per
   // lighting preset) that falls off from a dark near-tray earth tone to the exact backdrop
@@ -284,6 +286,7 @@ async function boot(): Promise<void> {
     updateGroundTexture();
     world.update(preset);
     particles.setPreset(preset);
+    settledPetals.visible = preset === 'morning' || preset === 'golden';
     requestShadowUpdate();
     lightingUIHook?.(preset);
   };
@@ -380,11 +383,15 @@ async function boot(): Promise<void> {
   const sandMat = new THREE.MeshStandardMaterial({
     map: sandTex.map,
     normalMap: sandTex.normalMap,
-    normalScale: new THREE.Vector2(1.85, 1.85),
+    normalScale: new THREE.Vector2(2.0, 2.0),
     roughnessMap: sandTex.roughnessMap,
     roughness: 1,
     metalness: 0,
     vertexColors: true,
+    // Sparse warm quartz glints in raking light (procedural, 6x4 aligned with sand maps).
+    emissive: '#fff0d2',
+    emissiveMap: sandTex.glintMap,
+    emissiveIntensity: 0.65,
   });
   const sandMesh = new THREE.Mesh(sandGeo, sandMat);
   sandMesh.name = 'sand';

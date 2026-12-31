@@ -128,6 +128,76 @@ const STYLES: Record<LightingPreset, ModeStyle> = {
   },
 };
 
+/**
+ * Settled cherry-blossom petals resting on the sand (Morning / Golden Hour only).
+ * Procedural 3D petals with slight cup/curl, instanced in one draw call; pastel pink
+ * palette from the Ethereal direction, no pure white/black.
+ */
+export function createSettledPetals(baseY = 0.09): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'settled-petals';
+  const pts = [
+    [0, 0.003, -0.026],
+    [-0.015, 0.0018, -0.006],
+    [0.015, 0.0018, -0.006],
+    [-0.008, 0.0008, 0.016],
+    [0.008, 0.0008, 0.016],
+    [0, 0.004, -0.004],
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
+  geo.setIndex([0, 1, 5, 0, 5, 2, 1, 3, 5, 5, 3, 4, 5, 4, 2]);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#f3e1e5',
+    roughness: 0.78,
+    metalness: 0,
+    side: THREE.DoubleSide,
+    emissive: '#e8b4c4',
+    emissiveIntensity: 0.06,
+  });
+  const count = 34;
+  const inst = new THREE.InstancedMesh(geo, mat, count);
+  inst.name = 'settled-petals-mesh';
+  inst.castShadow = false;
+  inst.receiveShadow = true;
+  const rng = mulberry32(4242);
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+  const palette = ['#e8b4c4', '#f3d3dc', '#f2d6c8', '#dfa2b6', '#f7e6e2'];
+  for (let i = 0; i < count; i++) {
+    // Scatter with a slight bias toward edges/corners and the branch side (back-right).
+    const edgeBias = rng() < 0.55;
+    let x: number;
+    let z: number;
+    if (edgeBias) {
+      if (rng() < 0.5) {
+        x = (rng() < 0.5 ? -1 : 1) * (0.82 + rng() * 0.58);
+        z = -0.86 + rng() * 1.72;
+      } else {
+        x = -1.38 + rng() * 2.76;
+        z = (rng() < 0.5 ? -1 : 1) * (0.6 + rng() * 0.28);
+      }
+    } else {
+      x = -1.2 + rng() * 2.4;
+      z = -0.82 + rng() * 1.64;
+    }
+    dummy.position.set(x, baseY + 0.0016, z);
+    dummy.rotation.set((rng() - 0.5) * 0.22, rng() * Math.PI * 2, (rng() - 0.5) * 0.22);
+    const s = 0.75 + rng() * 0.6;
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    inst.setMatrixAt(i, dummy.matrix);
+    tint.set(palette[i % palette.length]);
+    inst.setColorAt(i, tint);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  group.add(inst);
+  return group;
+}
+
 export class AtmosphereParticles {
   readonly points: THREE.Points;
   private readonly material: THREE.PointsMaterial;
