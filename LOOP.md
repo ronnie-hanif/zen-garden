@@ -420,3 +420,29 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - Delegations this phase: **2** (max 6) — D1 read-only `sand.ts` review (PASS + 3 fixes applied/verified), D2 `style.css` frosted/Zen/no-red overhaul (verified by main agent: diff read, grep, build, selftest). Retry budget not exceeded; no LOCAL UNAVAILABLE.
 - Files added: `src/world.ts`, `src/particles.ts`. Files changed: `src/main.ts`, `src/lighting.ts`, `src/objects.ts`, `src/procedural.ts`, `src/sand.ts`, `src/audio.ts`, `src/style.css`, `scripts/selftest.mjs`, `README.md`, `LOOP.md`.
 - All seven queue items from the overnight run are complete (Iteration-2 was already committed in `0154357`); Phase 7 deploy remains not requested.
+
+---
+
+## 30-LOOP ITERATIVE PROGRAM — micro-loops M1-M30
+
+**Start state (checked before M1):** no `M<n>` loop entries existed in `LOOP.md` yet, so the program starts at **M1**. Baseline commit `9929050` ("ethereal pass"). Backlog Blocks A/B/C describe work that was implemented and committed in `0154357` (Iteration 2) and `9929050` (Ethereal pass), so the micro-loops would validate each slice under the protocol (build + selftest 100% + visual + FPS >= 55) and make only small remaining fixes. `package.json` / `vite.config.ts` untouched; `opencode.json` left untracked (not project code).
+
+### M1 — TARGET (written before touching code)
+- Loop: **M1** (Block A, first item: panel single-column fix verified by screenshot).
+- One change: capture Build Mode with an object selected, compare the single scrollable right-panel column + inspector against the previous screenshot; no code change expected unless the screenshot shows a regression.
+- Measurable check: build PASS; `npm run selftest` 113/113 PASS (100%); FPS idle >= 60 / raking >= 55; Build-selected screenshot shows inspector above the library in the single column.
+
+### M1 — BLOCKED / HARD STOP: FPS gate cannot be met in the current host environment
+- **Build:** `npm run build` PASS (tsc clean, 23 modules, CSS 21.91 kB, JS ~724 kB).
+- **Selftest:** **111/113 PASS** — the only 2 failures are the FPS checks: `Idle garden holds the 60 FPS target` = 3.9 FPS, `Performance budget: continuous raking stays >= 55 FPS` = 3.9 FPS. All 111 functional checks (including the Build-selected panel layout check and all Ethereal checks) pass, zero console errors.
+- **One simplification/diagnosis attempt (per hard-stop rule):** measured a **blank WebGL2 clear-only page** in the same headless Chromium (RTX 3060, ANGLE D3D11, 1440x900): **5.1 FPS**. `nvidia-smi` shows **11026 MiB / 12288 MiB GPU VRAM used** by the running local Strata engine (`strata.exe` PID 25104, `strata.py launch` interactive session) and free physical RAM is ~1.6 GB of 15.8 GB. Hiding every Ethereal addition (world, particles, ground, fog, CSS backdrop-filter) in the app left FPS at 3.8-4.0. Previous session had already measured the same blank page at 5-6 FPS in both headless and headed Chromium. So the <55 FPS is a host-resource block (local model holding ~11 GB VRAM / ~7.5-8 GB RAM), not an app regression — and no simplification of the app can fix an empty page running at 5 FPS.
+- **Not done / why:** did not stop the user's interactive Strata launch (`strata runtime status --profile compact-128k` reports `stopped`; the engine is an unmanaged `strata.py launch` session, not a managed runtime), because killing the user's local model service is outside the project and would break `@strata-coder` delegation. Did not fake or relax the FPS gate / selftest thresholds.
+- **Verdict:** **BLOCKED at M1** — hard stop ("FPS < 55 that one simplification attempt does not fix"). No code changed in this loop; working tree carries only this `LOOP.md` entry. No M-commit beyond the log commit. Program halted; no filler loops invented.
+
+### FINAL REPORT — 30-LOOP PROGRAM (halted at M1, hard stop)
+- **Loops attempted / passed / failed / blocked:** 1 attempted (M1) / 0 passed / 0 failed (no code changed) / **1 blocked** (M1, FPS hard stop). M2-M30 not attempted (program halted by hard stop).
+- **Checkpoint score tables:** none new were produced by the program (checkpoints M10/M20/M30 are inside the halted range). The most recent six-line scoring remains the Ethereal-pass Loop 8 table above: **Noon gate average 4.1 / 5** (Top-Down 4.18, Low Angle 4.08), Golden 4.2 / 4.1, Moonlit 4.17 / 4.08; screenshots in `screenshots/eth-final-*`.
+- **Final selftest count:** **111 / 113** (only the 2 FPS checks fail; environmental, see M1 above).
+- **Final FPS:** 3.9 (selftest harness) / 5.1 on a blank WebGL page — host VRAM-starved; last clean measurements before the local model loaded: 93-94 FPS idle, 87-93 FPS raking stress (Iteration-2 gate, commit `0154357`).
+- **Git log of M-commits:** none (M1 stopped before any code change; only this log entry committed as `M1: BLOCKED - FPS hard stop (host VRAM held by local Strata model)`).
+- **Parked BLOCKED list:** M1 panel screenshot verification — blocked by FPS gate environment, not by the feature; the selftest's Build-selected single-column layout check passes (inspector 191 px, fully in view, library below, no nested scroll). Next step when the host is free: unload the local Strata model (or run on a host with free VRAM), re-run `npm run selftest` to confirm ~90 FPS, then resume the program at M1 under the protocol.
