@@ -631,7 +631,14 @@ if (SHOT === 'frosted') {
   await page.evaluate(() => { const z = window.__zen; const o = z.getObjects()[0]; z.setMode('build'); z.selectObject(o.id); });
   await page.waitForTimeout(350);
   out.frosted = await page.evaluate(() => {
-    const pick = (sel) => { const el = document.querySelector(sel); if (!el) return null; const cs = getComputedStyle(el); return { bg: cs.backgroundColor, blur: cs.backdropFilter || cs.webkitBackdropFilter, radius: cs.borderRadius, border: cs.borderTopColor }; };
+    const pick = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const candidates = [cs.getPropertyValue('backdrop-filter'), cs.getPropertyValue('-webkit-backdrop-filter'), cs.backdropFilter, cs.webkitBackdropFilter];
+      const blur = candidates.find((v) => v && v.trim() && v.trim() !== 'none') || 'none';
+      return { bg: cs.backgroundColor, blur, radius: cs.borderRadius, border: cs.borderTopColor };
+    };
     return { panel: pick('#right-panel'), left: pick('#left-panel'), topbar: pick('.topbar'), hint: pick('.hint-bar'), chip: pick('#sound-toggle'), fps: pick('#fps-counter'), card: pick('.lib-card') };
   });
   await snap('frosted-full');

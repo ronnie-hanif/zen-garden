@@ -869,3 +869,16 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON; timeout catches removed so a Zen failure would fail loudly):** `startFps=93.6`, `idleFps=94.6`, `errors=[]`; `zen={idle:false, topbar:1, panel:1}` after wake. Selftest: topbar 0.15 / panel 0.10 / hint 0.15 idle -> topbar 0.90 / panel 1.00 awake.
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 95.1 FPS, raking 95.1 FPS; zero console errors).
 - **Verdict:** PASS. No additional code change needed.
+
+### M26 - TARGET (written before checks/code)
+- **Loop:** M26 (Block C: frosted-glass panels).
+- **One check:** verify HUD panels/topbar/hint/chips/cards use translucent frosted-glass styling (`backdrop-filter` blur, rounded corners, soft translucent background) and remain legible over the 3D scene without covering the tray centre; fix only if panels are opaque/flat or blur missing.
+- **Measurable check:** loop-shot `frosted` captures `m26-frosted-full.png` / `m26-frosted-panel.png`; JSON computed styles show `backdrop-filter` blur on panel/left/topbar/hint/chip/fps/card and translucent rgba backgrounds; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M26 - PASS after real fix: Frosted-glass panels use working backdrop blur
+- **Issue found during M26:** first loop-shot computed styles reported `blur:"none"` everywhere. Root cause was real production output: Vite's CSS minifier kept only the manually written trailing `-webkit-backdrop-filter` declarations and dropped unprefixed `backdrop-filter`; this Chrome reports `CSS.supports('-webkit-backdrop-filter','blur(20px)') === false`, so frosted blur was absent in the built app. Pair audit D8 read source CSS only and missed this build-output behavior.
+- **Fix (SELF-DONE: CSS prefix cleanup + harness blur reader; small integration fix, Block C pair quota already met):** removed the redundant `-webkit-backdrop-filter` duplicates in `src/style.css` (10 pairs) so Vite retains/auto-prefixes `backdrop-filter`; rebuilt dist CSS now contains both `-webkit-backdrop-filter` and unprefixed `backdrop-filter` (20 matches). Fixed `scripts/loop-shot.mjs` `frosted` reader to use `getPropertyValue` and ignore `"none"` so the metric is truthful.
+- **Screenshots:** `screenshots/m26-frosted-full.png` (Build Mode selected object, translucent rounded frosted panels over the scene, tray centre clear), `screenshots/m26-frosted-panel.png` (close crop: translucent warm-charcoal panel with soft border and readable library/inspector).
+- **Metrics (loop-shot JSON after fix):** `startFps=94.8`, `idleFps=94.9`, `errors=[]`; panel/left/hint/chip/fps all `blur:"blur(20px) saturate(1.25)"`, bg `rgba(40,36,32,0.58)` (hint 0.8), radii 20px / 999px, glass borders; topbar container transparent with blurred children; library card inner bg translucent `rgba(236,229,216,0.027)` radius 9px.
+- **Gate:** `npm run build` PASS (CSS 22.25 kB; dist contains unprefixed + prefixed backdrop-filter); `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; zero console errors).
+- **Verdict:** PASS after fix.
