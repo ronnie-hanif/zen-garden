@@ -1429,6 +1429,281 @@ async function main() {
       check('No console errors after Iteration-2 checks', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
     }
 
+    // ── 10. Ethereal pass: sand hardening, world/atmosphere, particles, Zen Mode, sand sound ──
+    if (PHASE >= 8) {
+      section('Ethereal pass — sand hardening, world + atmosphere, particles, Zen Mode, sand sound');
+
+      // SandField review fixes (main-model hardening after read-only review).
+      const sandFix = await page.evaluate(() => {
+        const s = window.__zen.sand;
+        s.reset();
+        s.clearHistory();
+        const flatSum = s.checksum();
+        s.beginStroke();
+        s.applyBrush(-0.4, 0.2, { radius: 0.12, depth: 0.006, tines: 5, spacing: 0.03, mode: 'groove' });
+        const midSum = s.checksum();
+        const u = s.undo(); // mid-stroke undo: must capture redo snapshot before restoring
+        const undoSum = s.checksum();
+        const r = s.redo();
+        const redoSum = s.checksum();
+
+        // Malformed 5-byte varint (continuation bit set on every byte) must be rejected.
+        const corrupt5 = `ZG1:${btoa(String.fromCharCode(0, 1, 0, 1, 0, 0x80, 0x80, 0x80, 0x80, 0x80))}`;
+        let fiveByteRejected = false;
+        try {
+          s.deserialize(corrupt5);
+        } catch {
+          fiveByteRejected = true;
+        }
+        // Huge but well-formed delta (8,000,000 -> first offset far above SAND_MAX_OFFSET) must clamp.
+        const raw = [];
+        let zz = 8000000;
+        while (zz >= 0x80) {
+          raw.push((zz & 0x7f) | 0x80);
+          zz >>>= 7;
+        }
+        raw.push(zz);
+        for (let i = 1; i < 256 * 256; i++) raw.push(0);
+        const bytes = new Uint8Array(5 + raw.length);
+        bytes[0] = 0;
+        bytes[1] = 1;
+        bytes[2] = 0;
+        bytes[3] = 1;
+        bytes[4] = 0;
+        bytes.set(raw, 5);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 4096) bin += String.fromCharCode(...bytes.subarray(i, i + 4096));
+        let clampOk = false;
+        let clampedVal = 0;
+        try {
+          s.deserialize(`ZG1:${btoa(bin)}`);
+          clampedVal = s.offsets[0];
+          clampOk = clampedVal <= 0.085 + 1e-5 && clampedVal >= 0.0845 && s.offsets[1] <= 0.085 + 1e-5;
+        } catch {
+          clampOk = false;
+        }
+        s.reset();
+        s.clearHistory();
+        return { flatSum, midSum, undoSum, redoSum, u, r, fiveByteRejected, clampOk, clampedVal };
+      });
+      check(
+        'Mid-stroke undo restores pre-stroke sand and redo restores the mid-stroke heightfield',
+        sandFix.u === true && sandFix.r === true && sandFix.midSum > 0 && sandFix.undoSum === sandFix.flatSum && sandFix.redoSum === sandFix.midSum,
+        `flat ${sandFix.flatSum}, mid ${sandFix.midSum}, undo ${sandFix.undoSum}, redo ${sandFix.redoSum}`,
+      );
+      check('Malformed 5-byte varint sand data is rejected', sandFix.fiveByteRejected === true);
+      check('Corrupt oversized delta is clamped to the brush engine height range', sandFix.clampOk === true, `first offset ${(sandFix.clampedVal * 1000).toFixed(2)} mm (max 85.00 mm)`);
+
+      // World + atmosphere per lighting preset.
+      const presetWorld = await page.evaluate(() => {
+        const z = window.__zen;
+        const out = {};
+        for (const p of ['morning', 'noon', 'golden', 'moonlit']) {
+          z.setLighting(p);
+          const a = z.getAtmosphere();
+          const fog = z.scene.fog;
+          const bg = z.scene.background;
+          out[p] = {
+            fog: a.fog,
+            fogColor: fog ? `#${fog.color.getHexString()}` : null,
+            fogFar: fog ? fog.far : 0,
+            backgroundIsTexture: bg instanceof Object && !!bg.isTexture,
+            world: a.world,
+            particles: a.particles,
+            groundMap: a.groundMap,
+            exposure: z.getRendererSettings().exposure,
+          };
+        }
+        z.setLighting('noon');
+        return out;
+      });
+      const branchOk =
+        presetWorld.morning.world.branch === 'blossom' &&
+        presetWorld.golden.world.branch === 'blossom' &&
+        presetWorld.noon.world.branch === 'pine' &&
+        presetWorld.moonlit.world.branch === 'pine';
+      check(
+        'Each lighting preset has a soft backdrop, matched depth fog, ground clearing and 3 silhouette layers',
+        Object.values(presetWorld).every(
+          (p) => p.fog && p.backgroundIsTexture && p.groundMap && p.fogFar >= 45 && p.world.silhouettes >= 30 && p.world.layers === 3 && p.world.glow,
+        ),
+        Object.entries(presetWorld)
+          .map(([k, v]) => `${k}: fog->${v.fogColor} far ${v.fogFar.toFixed(0)} m, ${v.world.silhouettes} silhouettes, haze ${v.exposure.toFixed(2)}`)
+          .join('; '),
+      );
+      check('Overhanging branch follows the preset: cherry blossom (Morning/Golden), pine (Noon/Moonlit)', branchOk, Object.entries(presetWorld).map(([k, v]) => `${k}:${v.world.branch}`).join(', '));
+      const particleModes = Object.fromEntries(Object.entries(presetWorld).map(([k, v]) => [k, v.particles.mode]));
+      check(
+        'One particle system changes with the preset: petals (Morning/Golden), dust (Noon), fireflies (Moonlit) and never exceeds falling-leaf speed',
+        particleModes.morning === 'petals' &&
+          particleModes.golden === 'petals' &&
+          particleModes.noon === 'dust' &&
+          particleModes.moonlit === 'fireflies' &&
+          Object.values(presetWorld).every((p) => p.particles.count >= 100 && p.particles.maxFallSpeed <= 0.241),
+        `${JSON.stringify(particleModes)}; max vertical speed ${Math.max(...Object.values(presetWorld).map((p) => p.particles.maxFallSpeed)).toFixed(3)} m/s`,
+      );
+
+      // Lantern halo (faked highlight bloom) responds to lighting preset.
+      const halo = await page.evaluate(() => {
+        const z = window.__zen;
+        z.setLighting('noon');
+        const placed = z.placeObject('stone-lantern', 0.9, -0.45, 0.2);
+        const sprite = z.scene.getObjectByName('lantern-halo');
+        const read = () => (sprite ? { opacity: sprite.material.opacity, additive: sprite.material.blending === 2, isSprite: sprite.isSprite === true } : null);
+        const noon = read();
+        z.setLighting('moonlit');
+        const moon = read();
+        z.setLighting('golden');
+        const golden = read();
+        z.setLighting('noon');
+        if (placed) z.removeObject(placed.id);
+        return { noon, moon, golden };
+      });
+      check(
+        'Stone lantern carries an additive glow halo that brightens from Noon to Moonlit (faked bloom, no post-processing)',
+        !!halo.noon && halo.noon.isSprite && halo.noon.additive && halo.moon.opacity > halo.noon.opacity + 0.2 && halo.golden.opacity > halo.noon.opacity,
+        `noon ${halo.noon?.opacity.toFixed(2)} -> golden ${halo.golden?.opacity.toFixed(2)} -> moonlit ${halo.moon?.opacity.toFixed(2)}`,
+      );
+
+      // Particles drift in play, then freeze while a Build Mode object is selected, then resume.
+      await cleanFlat();
+      await page.evaluate(() => {
+        for (const o of window.__zen.getObjects()) window.__zen.removeObject(o.id);
+        window.__zen.armObject(null);
+        window.__zen.selectObject(null);
+        window.__zen.setMode('rake');
+        window.__zen.setLighting('noon');
+      });
+      await page.waitForTimeout(260);
+      const pA = await page.evaluate(() => window.__zen.particleSample());
+      await page.waitForTimeout(420);
+      const pB = await page.evaluate(() => window.__zen.particleSample());
+      const movedDrift = Math.hypot(pB[0] - pA[0], pB[1] - pA[1], pB[2] - pA[2]);
+      const pauseInfo = await page.evaluate(() => {
+        const z = window.__zen;
+        z.setMode('build');
+        const placed = z.placeObject('rock-round-medium', 0.1, 0.1, 0);
+        z.selectObject(placed ? placed.id : null);
+        return placed ? placed.id : null;
+      });
+      await page.waitForTimeout(200);
+      const pausedA = await page.evaluate(() => ({ s: window.__zen.particleSample(), atm: window.__zen.getAtmosphere().particles }));
+      await page.waitForTimeout(420);
+      const pausedB = await page.evaluate(() => window.__zen.particleSample());
+      const froze = Math.hypot(pausedB[0] - pausedA.s[0], pausedB[1] - pausedA.s[1], pausedB[2] - pausedA.s[2]);
+      await page.evaluate(() => window.__zen.selectObject(null));
+      await page.waitForTimeout(420);
+      const resumed = await page.evaluate(() => window.__zen.particleSample());
+      const resumedMove = Math.hypot(resumed[0] - pausedB[0], resumed[1] - pausedB[1], resumed[2] - pausedB[2]);
+      check(
+        'Particles drift slowly in play and pause while a Build Mode object is selected, then resume',
+        movedDrift > 1e-4 && movedDrift < 0.2 && pausedA.atm.paused === true && froze < 1e-6 && resumedMove > 1e-4,
+        `drift ${movedDrift.toFixed(4)} m in 0.42 s, paused drift ${froze.toFixed(6)} m, resumed ${resumedMove.toFixed(4)} m`,
+      );
+      await page.evaluate(() => {
+        for (const o of window.__zen.getObjects()) window.__zen.removeObject(o.id);
+        window.__zen.selectObject(null);
+        window.__zen.armObject(null);
+        window.__zen.setMode('rake');
+      });
+      await cleanFlat();
+
+      // Camera damping slowed for calm moves.
+      const camFeel = await page.evaluate(() => {
+        const c = window.__zen.controls;
+        return { damping: c.enableDamping, factor: c.dampingFactor, rotate: c.rotateSpeed, zoom: c.zoomSpeed };
+      });
+      check(
+        'Camera damping is slowed (no snapping): damped orbit/zoom with heavier inertia',
+        camFeel.damping === true && camFeel.factor <= 0.06 && camFeel.rotate <= 0.52 && camFeel.zoom < 0.75,
+        `dampingFactor ${camFeel.factor}, rotateSpeed ${camFeel.rotate}, zoomSpeed ${camFeel.zoom}`,
+      );
+
+      // Sound ON gains a very soft procedural sand-stroke whisper; silent when OFF.
+      await page.click('#sound-toggle');
+      await page.waitForTimeout(420);
+      const strokesBefore = await page.evaluate(() => window.__zen.getAudio().strokes);
+      await page.evaluate(() => window.__zen.playSandSound());
+      await page.waitForTimeout(120);
+      await page.evaluate(() => window.__zen.playSandSound());
+      await page.waitForTimeout(80);
+      const strokesOn = await page.evaluate(() => window.__zen.getAudio());
+      await page.click('#sound-toggle');
+      await page.waitForTimeout(250);
+      await page.evaluate(() => window.__zen.playSandSound());
+      await page.waitForTimeout(100);
+      const strokesOff = await page.evaluate(() => window.__zen.getAudio());
+      check(
+        'Sand stroke sound plays (very soft procedural WebAudio) only while sound is ON',
+        strokesOn.enabled === true && strokesOn.strokes >= strokesBefore + 1 && strokesOff.enabled === false && strokesOff.strokes === strokesOn.strokes,
+        `strokes ${strokesBefore} -> ${strokesOn.strokes} (on) -> ${strokesOff.strokes} (off)`,
+      );
+
+      // Zen Mode: HUD fades to 10% after 3 s without UI interaction; any UI pointer/key brings it back.
+      // Wait on the state rather than a fixed sleep so slow/software-rendered hosts don't race the CSS transition.
+      await page.mouse.move(720, 880);
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector('.topbar');
+          return window.__zen.isZenIdle() && document.body.classList.contains('zen-idle') && el && Number(getComputedStyle(el).opacity) <= 0.16;
+        },
+        null,
+        { timeout: 12000 },
+      ).catch(() => {});
+      const zenIdle = await page.evaluate(() => {
+        const topbar = document.querySelector('.topbar');
+        const panel = document.getElementById('right-panel');
+        const hint = document.getElementById('hint-bar');
+        return {
+          idle: window.__zen.isZenIdle(),
+          bodyClass: document.body.classList.contains('zen-idle'),
+          topbarOpacity: topbar ? Number(getComputedStyle(topbar).opacity) : -1,
+          panelOpacity: panel ? Number(getComputedStyle(panel).opacity) : -1,
+          hintOpacity: hint ? Number(getComputedStyle(hint).opacity) : -1,
+          galleryDisplay: getComputedStyle(document.getElementById('gallery-overlay')).display,
+        };
+      });
+      check(
+        'Zen Mode: HUD fades to ~10% after 3 s with no UI interaction (overlays stay usable)',
+        zenIdle.idle === true &&
+          zenIdle.bodyClass === true &&
+          zenIdle.topbarOpacity <= 0.16 &&
+          zenIdle.topbarOpacity >= 0.04 &&
+          zenIdle.panelOpacity <= 0.16 &&
+          zenIdle.hintOpacity <= 0.16,
+        `topbar ${zenIdle.topbarOpacity.toFixed(2)}, panel ${zenIdle.panelOpacity.toFixed(2)}, hint ${zenIdle.hintOpacity.toFixed(2)}`,
+      );
+      // Move over the top bar (real UI) to wake it, then wait for the CSS transition to finish.
+      await page.mouse.move(120, 34);
+      await page.mouse.move(126, 36);
+      await page.waitForFunction(
+        () => {
+          const t = document.querySelector('.topbar');
+          const p = document.getElementById('right-panel');
+          return !window.__zen.isZenIdle() && t && p && Number(getComputedStyle(t).opacity) >= 0.9 && Number(getComputedStyle(p).opacity) >= 0.9;
+        },
+        null,
+        { timeout: 12000 },
+      ).catch(() => {});
+      const zenAwake = await page.evaluate(() => {
+        const topbar = document.querySelector('.topbar');
+        const panel = document.getElementById('right-panel');
+        return {
+          idle: window.__zen.isZenIdle(),
+          bodyClass: document.body.classList.contains('zen-idle'),
+          topbarOpacity: topbar ? Number(getComputedStyle(topbar).opacity) : -1,
+          panelOpacity: panel ? Number(getComputedStyle(panel).opacity) : -1,
+        };
+      });
+      check(
+        'Zen Mode wakes on UI pointer interaction: HUD returns to full opacity',
+        zenAwake.idle === false && zenAwake.bodyClass === false && zenAwake.topbarOpacity >= 0.9 && zenAwake.panelOpacity >= 0.9,
+        `topbar ${zenAwake.topbarOpacity.toFixed(2)}, panel ${zenAwake.panelOpacity.toFixed(2)}`,
+      );
+
+      check('No console errors after Ethereal checks', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
+    }
+
     // ── further phases get appended below as the app grows ──────────────
     await webgl.context.close();
   } finally {

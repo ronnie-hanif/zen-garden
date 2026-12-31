@@ -16,7 +16,9 @@ import {
   type ObjectCategory,
   type PlacedObject,
 } from './objects';
-import { createGroundTexture, createSandTextures } from './procedural';
+import { AtmosphereParticles } from './particles';
+import { createGroundClearingTexture, createSandTextures } from './procedural';
+import { createWorldDressing } from './world';
 import {
   SAND_BASE_Y,
   SAND_HALF_D,
@@ -82,7 +84,11 @@ interface ZenDebug {
   applySave: (save: GardenSave) => void;
   autosaveNow: (announce?: boolean) => void;
   getRendererSettings: () => { shadowType: number; shadowsEnabled: boolean; toneMapping: number; exposure: number; backgroundIsTexture: boolean; sunIntensity: number; moonGlow: number };
-  getAudio: () => { enabled: boolean; state: string };
+  getAudio: () => { enabled: boolean; state: string; strokes: number };
+  getAtmosphere: () => Record<string, any>;
+  isZenIdle: () => boolean;
+  particleSample: () => [number, number, number];
+  playSandSound: () => void;
 }
 
 declare global {
@@ -246,11 +252,38 @@ async function boot(): Promise<void> {
   const scene = new THREE.Scene();
   let currentLighting: LightingPreset = 'noon';
   let lightingUIHook: ((preset: LightingPreset) => void) | null = null;
+
+  // Ethereal world + atmosphere: silhouettes, overhanging branch, sun halo, drifting particles.
+  const world = createWorldDressing(scene);
+  const particles = new AtmosphereParticles(scene);
+
+  // Ground beyond the tray: a huge plane carrying one radial clearing gradient (cached per
+  // lighting preset) that falls off from a dark near-tray earth tone to the exact backdrop
+  // horizon colour, so Low Angle shows no hard ground edge or horizon seam.
+  const groundTextureCache = new Map<string, THREE.CanvasTexture>();
+  let groundMaterial: THREE.MeshStandardMaterial | null = null;
+  const updateGroundTexture = (): void => {
+    if (!groundMaterial) return;
+    const palette = scene.userData.groundPalette as { inner: string; mid: string; outer: string } | undefined;
+    if (!palette) return;
+    const key = `${palette.inner}|${palette.mid}|${palette.outer}`;
+    let tex = groundTextureCache.get(key);
+    if (!tex) {
+      tex = createGroundClearingTexture(palette.inner, palette.mid, palette.outer);
+      groundTextureCache.set(key, tex);
+    }
+    groundMaterial.map = tex;
+    groundMaterial.needsUpdate = true;
+  };
+
   const applyLightingPreset = (preset: LightingPreset): void => {
     currentLighting = preset;
     applyLighting(scene, preset);
     setLanternGlow(lanternGlow(preset));
     renderer.toneMappingExposure = Number(scene.userData.exposure ?? 1);
+    updateGroundTexture();
+    world.update(preset);
+    particles.setPreset(preset);
     requestShadowUpdate();
     lightingUIHook?.(preset);
   };
@@ -261,11 +294,12 @@ async function boot(): Promise<void> {
 
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(VIEWS.reset.target);
+  // Ethereal camera feel: heavier damping + slower orbit/zoom/pan so nothing ever snaps.
   controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.rotateSpeed = 0.62;
-  controls.zoomSpeed = 0.8;
-  controls.panSpeed = 0.7;
+  controls.dampingFactor = 0.055;
+  controls.rotateSpeed = 0.5;
+  controls.zoomSpeed = 0.66;
+  controls.panSpeed = 0.56;
   controls.minDistance = 0.32;
   controls.maxDistance = 8.5;
   controls.minPolarAngle = 0.015;
@@ -275,19 +309,16 @@ async function boot(): Promise<void> {
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
   controls.update();
 
-  // Ground beyond the tray: deep warm grey #2e2b27, matte and lightly mottled.
-  // 400 m across so its far edge stays out of frame from the low-angle camera (fog is intentionally off).
-  const groundTex = createGroundTexture();
-  groundTex.repeat.set(48, 48);
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(400, 400),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.97, metalness: 0 }),
-  );
+  // Ground beyond the tray: 120 m across so the radial clearing texture (inner 0-6 m, mid ~20 m,
+  // outer horizon colour beyond ~45 m) and the preset fog dissolve distance into the backdrop.
+  groundMaterial = new THREE.MeshStandardMaterial({ roughness: 0.97, metalness: 0 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), groundMaterial);
   ground.name = 'ground';
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.002;
   ground.receiveShadow = true;
   scene.add(ground);
+  updateGroundTexture();
 
   const tray = buildTray();
   scene.add(tray);
@@ -666,11 +697,13 @@ async function boot(): Promise<void> {
       sandField.beginStroke();
       stampAt(activeTool, hit.x, hit.z, 0);
       sandField.endStroke();
+      ambient.playSandStroke(0.8);
       return;
     }
     canvas.setPointerCapture(ev.pointerId);
     sandField.beginStroke();
     stampAt(activeTool, hit.x, hit.z, 0);
+    ambient.playSandStroke(0.8);
     activeStroke = {
       pointerId: ev.pointerId,
       tool: activeTool,
@@ -691,6 +724,7 @@ async function boot(): Promise<void> {
     const hit = pointerToSand(ev);
     if (!hit || !hit.inside) return;
     const stroke = activeStroke;
+    let moved = false;
     // Walk from the last stamp towards the pointer, dropping one stamp every `spacing` metres.
     for (let guard = 0; guard < 400; guard++) {
       const vx = hit.x - stroke.lastStampX;
@@ -705,7 +739,9 @@ async function boot(): Promise<void> {
       stroke.lastStampX = sx;
       stroke.lastStampZ = sz;
       stroke.stamped++;
+      moved = true;
     }
+    if (moved) ambient.playSandStroke(0.75);
   };
 
   const finishRakeStroke = (ev: PointerEvent, finalStamp: boolean): void => {
@@ -754,7 +790,7 @@ async function boot(): Promise<void> {
   let armedType: string | null = null;
 
   const RING_OK = '#f6ecd2';
-  const RING_BAD = '#e27a62';
+  const RING_BAD = '#d9b48f';
   const ringGeo = new THREE.RingGeometry(0.92, 1.0, 72);
   const selectionRing = new THREE.Mesh(
     ringGeo,
@@ -1431,7 +1467,7 @@ async function boot(): Promise<void> {
       fromTarget: controls.target.clone(),
       toTarget: preset.target.clone(),
       start: performance.now(),
-      duration: 720,
+      duration: 980,
     };
   };
 
@@ -1483,6 +1519,34 @@ async function boot(): Promise<void> {
   });
   syncSoundUI();
   window.addEventListener('pagehide', () => ambient.stop());
+
+  // ── Zen Mode: HUD fades to 10% after 3 s without UI interaction ────────
+  // Any pointer/key on the HUD brings it back; interacting with the canvas (raking,
+  // orbiting, placing) is not UI interaction, so the chrome stays out of the way.
+  const ZEN_IDLE_MS = 3000;
+  let zenIdle = false;
+  let zenTimer = 0;
+  const wakeFromZen = (): void => {
+    if (zenIdle) {
+      zenIdle = false;
+      document.body.classList.remove('zen-idle');
+    }
+    window.clearTimeout(zenTimer);
+    zenTimer = window.setTimeout(() => {
+      zenIdle = true;
+      document.body.classList.add('zen-idle');
+    }, ZEN_IDLE_MS);
+  };
+  const onUiPointer = (ev: Event): void => {
+    const t = ev.target as Element | null;
+    if (t && typeof t.closest === 'function' && t.closest('#stage')) return;
+    wakeFromZen();
+  };
+  window.addEventListener('pointerdown', onUiPointer, true);
+  window.addEventListener('pointermove', onUiPointer, { capture: true, passive: true });
+  window.addEventListener('wheel', onUiPointer, { capture: true, passive: true });
+  window.addEventListener('keydown', () => wakeFromZen(), true);
+  wakeFromZen();
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -2102,13 +2166,26 @@ async function boot(): Promise<void> {
         moonGlow: lanternGlow(currentLighting),
       };
     },
-    getAudio: () => ({ enabled: ambient.enabled, state: ambient.contextState }),
+    getAudio: () => ({ enabled: ambient.enabled, state: ambient.contextState, strokes: ambient.strokeCount }),
+    getAtmosphere: () => ({
+      world: world.info(),
+      particles: particles.info(),
+      zenIdle,
+      fog: scene.fog instanceof THREE.Fog,
+      groundMap: !!groundMaterial?.map,
+    }),
+    isZenIdle: () => zenIdle,
+    particleSample: () => particles.sample(),
+    playSandSound: () => ambient.playSandStroke(0.8),
   };
   window.__zen = debug;
 
   let firstFrame = true;
+  let lastFrameMs = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    const frameDt = (now - lastFrameMs) / 1000;
+    lastFrameMs = now;
     if (tween) {
       const t = clamp((now - tween.start) / tween.duration, 0, 1);
       const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -2117,6 +2194,10 @@ async function boot(): Promise<void> {
       if (t >= 1) tween = null;
     }
     controls.update();
+
+    // Drifting particles pause while an object is selected in Build Mode.
+    particles.setPaused(mode === 'build' && selectedId !== null);
+    particles.update(frameDt);
 
     syncSandSurface();
     if (sandField.historyVersion !== lastHistoryVersion) {

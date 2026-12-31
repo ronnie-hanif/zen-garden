@@ -4,6 +4,7 @@ import {
   createBambooTextures,
   createMossAlphaTexture,
   createMossTextures,
+  createSoftGlowTexture,
   createStoneTextures,
   createWaterNormalTexture,
   createWoodTextures,
@@ -59,6 +60,8 @@ interface Materials {
   cord: THREE.MeshStandardMaterial;
   water: THREE.MeshPhysicalMaterial;
   lantern: THREE.MeshStandardMaterial;
+  /** Additive halo sprite around the lantern windows (faked highlight bloom). */
+  lanternHalo: THREE.SpriteMaterial;
   /** Nine distinct rock materials (one per shape/size) sharing the stone texture sets. */
   rocks: Record<string, THREE.MeshStandardMaterial>;
 }
@@ -217,6 +220,16 @@ function getMaterials(): Materials {
     cord: new THREE.MeshStandardMaterial({ color: '#352a20', roughness: 0.95, metalness: 0 }),
     water,
     lantern,
+    // Soft additive halo ~0.44 m across (sprite plane scale) centred on the 0.108 m light chamber.
+    lanternHalo: new THREE.SpriteMaterial({
+      map: createSoftGlowTexture(),
+      color: '#ffcf9a',
+      transparent: true,
+      opacity: 0.4,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    }),
     rocks: {},
   };
 
@@ -251,6 +264,8 @@ function getMaterials(): Materials {
 export function setLanternGlow(level: number): void {
   const mats = getMaterials();
   mats.lantern.emissiveIntensity = 0.25 + level * 1.25;
+  // Halo stays gentle by day and blooms warmly under Golden Hour / Moonlit.
+  mats.lanternHalo.opacity = 0.16 + level * 0.44;
 }
 
 function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, name: string, cast = true): THREE.Mesh {
@@ -595,10 +610,24 @@ function buildMossGeometry(seed: number, radius: number, thickness: number, phas
 
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
   const addVertex = (x: number, y: number, z: number): number => {
     positions.push(x, y, z);
-    uvs.push((x / radius + 1) * 0.95, (z / radius + 1) * 0.95);
+    // Map the full cushion diameter onto the 0..1 alpha-mask / texture square so the torn
+    // fringe lands on the geometry outline instead of clipping part of the patch away.
+    uvs.push(clamp((x / radius + 1) * 0.5, 0, 1), clamp((z / radius + 1) * 0.5, 0, 1));
+    // Two-tone green: darker olive around the damp fringe, lighter sage on the raised dome,
+    // with a slow angular drift so the cushions never read as a single flat colour.
+    const theta = Math.atan2(z, x);
+    const t = clamp(y / Math.max(thickness, 1e-5), 0, 1);
+    const drift = 0.5 + 0.5 * Math.sin(theta * 3 + ph1) * Math.cos(theta * 2 + ph2);
+    const tone = clamp(t * 0.78 + drift * 0.22, 0, 1);
+    colors.push(
+      lerpNum(0.58, 0.86, tone) + 0.04 * drift,
+      lerpNum(0.68, 0.94, tone) + 0.04 * drift,
+      lerpNum(0.52, 0.75, tone),
+    );
     return positions.length / 3 - 1;
   };
 
@@ -657,6 +686,7 @@ function buildMossGeometry(seed: number, radius: number, thickness: number, phas
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   geo.computeBoundingBox();
@@ -732,6 +762,12 @@ function createStoneLantern(): THREE.Group {
   add(new THREE.BoxGeometry(0.062, 0.068, 0.007), windowMat, 0, 0.333, -0.0545);
   add(new THREE.BoxGeometry(0.007, 0.068, 0.062), windowMat, 0.0545, 0.333, 0);
   add(new THREE.BoxGeometry(0.007, 0.068, 0.062), windowMat, -0.0545, 0.333, 0);
+  // Additive glow halo: 0.44 m across, centred on the light chamber at y = 0.333 m (fake bloom).
+  const halo = new THREE.Sprite(mats.lanternHalo);
+  halo.name = 'lantern-halo';
+  halo.position.set(0, 0.333, 0);
+  halo.scale.set(0.44, 0.44, 1);
+  group.add(halo);
   // Eave plate + sweeping six-sided roof. Lathe profile runs underside centre -> eave -> outer
   // surface -> top (bottom-to-top order gives outward-facing normals, so the roof catches the sun).
   add(new THREE.CylinderGeometry(0.132, 0.128, 0.014, 6), mats.stoneDark, 0, 0.394, 0, Math.PI / 6);

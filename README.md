@@ -18,7 +18,7 @@ npm run dev        # http://localhost:5173
 | `npm run dev` | Vite dev server on port **5173** (strict port). |
 | `npm run build` | Strict TypeScript check (`tsc --noEmit`) + production build to `dist/`. |
 | `npm run preview` | Serves the production `dist/` build on port **4173**. |
-| `npm run selftest` | Build must exist first; starts a private preview and drives it in headless Chromium. **94 checks.** |
+| `npm run selftest` | Build must exist first; starts a private preview and drives it in headless Chromium. **113 checks.** |
 | `node scripts/realism-shots.mjs` | Re-creates the curated hero garden and writes Top-Down / Low Angle / close-up screenshots to `screenshots/` (env: `ZEN_LOOP`, `ZEN_LIGHTING`). |
 
 Requires Node 20+ and a Chromium-based browser for tests (the selftest looks for Playwright's browser, agent-browser's Chrome, then system Chrome/Edge; override with `CHROME_PATH`).
@@ -72,7 +72,7 @@ Toggle with the **Rake Mode / Build Mode** switch or keys `R` / `B`.
 | **Low Angle** | Low three-quarter grazing view. |
 | **Reset View** | Default three-quarter view. |
 | **Light: Morning / Noon / Golden Hour / Moonlit** | Switches key light colour/intensity/angle, fill, hemisphere, ambient, exposure, backdrop gradient, PCF shadow softness and lantern-window glow (brightest under Moonlit). |
-| **Sound off / on** | Optional procedural WebAudio ambience (brown-noise wind with slow filter/volume gusts + sparse pentatonic sine chimes through a synthetic echo). Default **OFF**; no audio files. |
+| **Sound off / on** | Optional procedural WebAudio ambience (brown-noise wind with slow filter/volume gusts + sparse pentatonic sine chimes through a synthetic echo) plus a very soft sand-stroke whisper while raking. Default **OFF**; no audio files. |
 | **FPS** button | Toggles the FPS readout (shown in the top bar by default). |
 | Renderer badge | `WebGPU`, `WebGL 2 · fallback` or `WebGL 2 · forced` — decided once at startup. |
 
@@ -121,9 +121,11 @@ Every dimension above is asserted by the selftest via exact vertex-bounds auditi
 
 ### Tray and environment
 - **Outer tray:** 3.20 × 2.20 m, 0.12 m tall walnut frame. Main boards are **0.08 m** thick with a 0.02 m inner rabbet lip, giving a **3.00 × 2.00 m** sand opening and 0.09 m sand surface. Procedural walnut albedo/normal/roughness, rounded bevels and small brass corner pins.
-- **Ground:** deep warm grey `#2e2b27`, matte and lightly mottled.
-- **Lighting:** ACES filmic tone mapping, PCF soft shadows (`PCFShadowMap` + tuned `shadow.radius`; r188 removed `PCFSoftShadowMap`), 2048² shadow map refreshed only when casters/lighting change, procedural vertical backdrop gradient, fog off. Lantern windows are emissive and brighten under Moonlit.
-- **Camera:** `OrbitControls` with damping, zoom/pan/orbit limits, three eased view presets.
+- **World beyond the tray (Ethereal pass):** the tray sits on a 120 m matte ground plane shaded by a per-preset radial clearing texture (inner ≈ 6 m, mid ≈ 20 m, dissolving into the horizon colour beyond ≈ 45 m). Three depth rings of procedural garden silhouettes (soft hills, hedges, conifers, a pagoda-roof hint — ~50 meshes at 20–56 m) fade into the preset backdrop, matched by a soft `THREE.Fog` (9 → 56 m). One overhanging branch enters from the back-right corner: cherry blossom (Morning / Golden Hour) or pine pads (Noon / Moonlit), ~1.3–1.6 m above the ground, casting dappled shade across the tray.
+- **Lighting:** ACES filmic tone mapping, PCF soft shadows (`PCFShadowMap` + tuned `shadow.radius`; r188 removed `PCFSoftShadowMap`), 2048² shadow map refreshed only when casters/lighting change, pastel per-preset backdrop gradient, matched fog. Bloom is faked with additive glow sprites (lantern halo, sun/moon halo, fireflies, dust) plus emissive materials — no post-processing chain. Lantern windows are emissive and brighten under Moonlit.
+- **Drifting particles:** one slow 150-point system per preset — petals (Morning / Golden Hour), dust motes (Noon), fireflies (Moonlit). Vertical speed is capped at 0.24 m/s (slower than a falling leaf); the system pauses while a Build Mode object is selected.
+- **Zen Mode HUD:** after 3 s without UI interaction the HUD fades to 10% opacity; any pointer/key over the HUD wakes it. Panels are frosted-glass (translucent, blurred backdrop), with no red anywhere in the UI.
+- **Camera:** `OrbitControls` with softened damping (no snapping), zoom/pan/orbit limits, three eased view presets.
 
 ### Save format (version 1 — do not change without migration)
 
@@ -167,6 +169,9 @@ Logged in detail in `LOOP.md`: four capped loops (screenshots at Top-Down and Lo
 
 Reproduce with `npm run build && node scripts/realism-shots.mjs` (defaults to the last loop's Golden Hour hero garden).
 
+### Ethereal pass (amends the realism pass)
+A de-stress and mood pass layered onto the same sandbox tray (mechanics unchanged): soft pastel lighting presets with matched fog and radial ground clearing, three silhouette rings around the tray, an overhanging cherry-blossom / pine branch that casts dappled shade, highlight-only glow via additive sprites and emissive materials (no post-processing chain), a single slow particle system (petals / dust / fireflies, capped at 0.24 m/s, paused during Build Mode selection), frosted-glass HUD that fades to 10% after 3 s of no UI interaction (Zen Mode), softened camera damping, and a very soft procedural sand-stroke whisper when sound is on. The realism rubric gains a sixth line, **ethereal mood**; Loop 8 scores all six lines under Noon (Golden Hour / Moonlit as supplementary). Results are logged in `LOOP.md`.
+
 ---
 
 ## Project layout
@@ -181,9 +186,11 @@ src/procedural.ts            seeded noise + procedural canvas textures (sand, wa
 src/tray.ts                  walnut tray geometry + hard dimensions
 src/lighting.ts              four lighting presets, PCF shadow rig, gradient backdrop, lantern glow levels
 src/save.ts                  version-1 GardenSave, localStorage saves/autosave, validation, duplicate/rename/import/export
-src/audio.ts                 procedural WebAudio wind + chimes (default off)
-src/style.css                earth-tone HUD styling, responsive adjustments, reduced-motion support
-scripts/selftest.mjs         headless gate: 94 checks across WebGPU + forced WebGL, sand, tools, Build Mode, save/gallery, lighting, perf, audio
+src/world.ts                 Ethereal world dressing: silhouette rings, overhanging blossom/pine branch, sun halo, fog/palette sync
+src/particles.ts             slow drifting atmosphere particles (petals / dust / fireflies)
+src/audio.ts                 procedural WebAudio wind + chimes + soft sand-stroke whisper (default off)
+src/style.css                frosted-glass earth-tone HUD styling, Zen Mode fade, responsive adjustments, reduced-motion support
+scripts/selftest.mjs         headless gate: 113 checks across WebGPU + forced WebGL, sand, tools, Build Mode, save/gallery, lighting, perf, audio, ethereal pass
 scripts/realism-shots.mjs    curated hero garden screenshot harness
 LOOP.md                      phase log, decisions, gates, realism scores, final summary
 AGENTS.md                    project brief and contracts (unchanged)

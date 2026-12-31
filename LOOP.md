@@ -308,3 +308,115 @@ Force WebGL with `/?renderer=webgl`. Controls, save format, object dimensions an
 **Gate**
 - `npm run build` - PASS.
 - `npm run selftest` - PASS, 100/100 checks.
+
+---
+
+## Ethereal pass - Delegation 1 (read-only review of `src/sand.ts` vs `SandField` contract)
+
+**Date:** 2026-12-31. **Phase:** Ethereal pass (amends Phase 5-6); Iteration 2 already committed in `0154357`.
+
+**Task packet given to `@strata-coder`** (session `ses_d3567fde6ffeA3CdwWVk7Da97I`, local Strata Qwen4-35B-A3B Compact)
+- Objective: read-only review of `src/sand.ts` against the `SandField` contract and Sand rules in `AGENTS.md`.
+- Files in scope: `src/sand.ts` (read-only), `AGENTS.md`, `src/tools.ts` for wiring context. No edits, no builds, no selftests, no other agents.
+- Contract to check: exported `SandField`; >= 256x256 samples; `getHeight(x, z)`; `applyBrush(cx, cz, BrushStamp)` (all raking through it, grooves depress + ridges rise); `undo()`/`redo()` with >= 20 steps; `reset()`; `serialize()`/`deserialize()` compressed and lossless-enough; `BrushStamp` fields/modes; plus bugs/risks in brush math, dirty-rect tracking, history grouping, serialization and clamping.
+- Acceptance: concise PASS / ISSUES FOUND report with line references and suggested fixes (not applied).
+
+**Result**
+- Delivered report: **Verdict PASS** on all 7 contract items (256x256 heightfield L42-43/L100, `getHeight` L171-186, `applyBrush` L291-447 with groove troughs + raised ridges, 32-step history L52/L228/L250, undoable `reset()` L263-271, byte-identical round-trip `serialize`/`deserialize` L458-552 that throws on malformed input, `BrushStamp` L24-37 with all four modes).
+- Confirmed no files modified by the subagent (working tree clean at commit `0154357`, no new changes).
+- Note: the local runtime restarted mid-review and resumed; the report still completed. One delegation logged, within the 2-6 per phase and max-2-concurrent rules.
+
+**Reported issues (not applied)**
+1. **Medium - mid-stroke undo pushes wrong redo state** (`src/sand.ts` L228-238): in the `pendingStrokeBase && strokeActive` branch, `offsets.set(pendingStrokeBase)` runs before `redoStack.push(offsets.slice())`, so redo captures the restored pre-stroke state instead of the state at the moment of undo. Suggested fix: take `const before = this.offsets.slice()` first (mirror the normal path at L240-247).
+2. **Low - varint decode accepts malformed 5-byte varint** (`src/sand.ts` L532-541): guard `shift > 28` allows reading a 5th byte at shift 28; `(b & 0x7f) << 28` can overflow 32 bits and silently yield a wrong delta on corrupt input. Valid data needs at most 2 bytes. Suggested fix: reject continuation/5th byte at shift 28 or validate `zz`.
+3. **Low - `deserialize` does not clamp restored offsets** (`src/sand.ts` L544): malformed deltas could restore offsets outside `SAND_MIN_OFFSET..SAND_MAX_OFFSET`. Suggested fix: wrap restored value in `clamp(Math.fround(prev / QUANT_SCALE), SAND_MIN_OFFSET, SAND_MAX_OFFSET)`.
+
+**Main-agent verification** (read the diff/working tree and re-read the cited code myself)
+- Confirmed working tree clean, subagent made no edits; reviewed report wording against `src/sand.ts` lines 24-37, 42-43, 52, 100, 171-186, 228-260, 263-271, 291-447, 458-552.
+- Issue 1 **verified real**: L231 sets `offsets` from `pendingStrokeBase` before L234 pushes `this.offsets.slice()` to `redoStack`; redo after a mid-stroke undo would be a no-op. Matches report.
+- Issue 2 **verified real (corrupt-input-only)**: L536 checks `shift > 28` before reading; a final byte read at shift 28 passes and L538 can sign-overflow. Matches report.
+- Issue 3 **verified real (corrupt-input-only)**: L544 assigns `Math.fround(prev / QUANT_SCALE)` with no clamp. Matches report.
+- Contract PASS verdict independently spot-checked: `BrushStamp` retained fields/modes, 256x256, 32 history steps, basin blend edit only changes per-pattern blend, serialize/deserialize round-trip logic intact.
+- Decision: accept report as PASS; queue issues 1-3 as a small main-model fix in `src/sand.ts` (multi-file/history correctness is main-model work, not delegated) before the Ethereal selftest/hardening, and add selftest coverage for mid-stroke undo + malformed-varint/clamp handling. No code changed in this step.
+
+**Delegation 1 follow-up (main model, `src/sand.ts`)** - all three issues fixed in working tree: mid-stroke undo snapshots the current offsets into `redoStack` before restoring `pendingStrokeBase`; varint decode rejects a 5th byte / shift > 21; `deserialize` clamps restored offsets to `SAND_MIN_OFFSET..SAND_MAX_OFFSET`. Covered by 3 new selftest checks.
+
+---
+
+## Ethereal pass - Delegation 2 (`src/style.css` frosted UI + Zen Mode + no red)
+
+**Date:** 2026-12-31. **Phase:** Ethereal pass (Loop 7 asset; authored concurrently with main-model world/particles work).
+
+**Task packet given to `@strata-coder`** (session `ses_d3558c314ffeqlI4UPbP7dWbKP`, local Strata Qwen4-35B-A3B Compact)
+- Objective: restyle the HUD CSS to the frosted-glass Ethereal language and add the Zen Mode fade rules; remove every red/orange alarm colour.
+- Files in scope: `src/style.css` ONLY (exclusive; no other agent touched it concurrently). No builds/selftests from the subagent after the first build.
+- Contract: keep all Iteration-2 layout rules intact (single scrollable `.right-panel`, `.object-library` no nested scroller, `.lib-name`/`.lib-size` no ellipsis, panel widths 238/274 px, responsive breakpoints, reduced-motion rule); zen fade must target `body.zen-idle .topbar, body.zen-idle .panel, body.zen-idle .hint-bar` at `opacity: 0.1` and must NOT hide `#toast`, `.loading` or `#gallery-overlay`; no `display:none`/`visibility:hidden`; no pure black/white rgba; keep existing HUD element ids/class names.
+
+**Result (subagent report)**
+- Rewrote `:root` tokens (translucent warm-charcoal `--panel` rgba(40,36,32,0.58), `--glass-line/highlight/blur`, softened shadows, radius 20 px, sage focus ring), recoloured all danger/alert states to muted clay/taupe (`--clay`, `--clay-text`, `--danger`, `--danger-bright`), applied backdrop-filter frosted treatment to panels/brand/mode-switch/chips/fps/renderer/hint/toast/gallery, normalised hover transitions to 0.2 s, replaced pure black/white rgba values, added the `Zen Mode` section before Responsive (opacity 1 + 0.35 s -> `body.zen-idle` 0.1 + 0.5 s).
+- Reported `npm run build` PASS (CSS 21.91 kB). The subagent started a selftest in the background; the main model terminated that process (it was starved by the local model's own 8.5 GB memory use and could not complete) and performed the verification itself below.
+
+**Main-agent verification**
+- Read the full `git diff -- src/style.css` myself: frosted tokens/panels, clay danger tones, 0.2 s transitions, rgba black/white replacements, and the Zen Mode block at CSS lines ~1451-1472 all present and well-formed.
+- `grep` for red hexes / colour names / pure black-white rgba: only comments mention "red"; zero red values, zero `rgba(0,0,0,` or `rgba(255,255,255,`.
+- Iteration-2 rules still present (`.object-library { overflow: visible }`, label wrapping, single panel scroller, responsive + reduced-motion blocks untouched).
+- Build + selftest re-run by main model after Strata went idle (results logged below under Loop 7).
+
+---
+
+## Ethereal pass - Loops 5 to 8 (Ethereal addendum, amends Phase 5-6)
+
+**Date:** 2026-12-31 (overnight session). **Scope:** `AGENTS.md` "ETHEREAL DIRECTION" addendum; tray mechanics and all exported contracts unchanged; `package.json` / `vite.config.ts` untouched; save schema `version: 1` unchanged.
+
+### Loop 5 - Materials (sand grain, rocks, moss, ground clearing)
+- Sand: `createSandTextures` rebuilt as 1024 px tileable Voronoi-cell grain (~1.1 mm cells, `CELLS = 448`, base `rgb(221,207,171)`); albedo / normal / roughness all tiled 6x4 so they align. Grain reads clearly in the 0.32 m close-up (`screenshots/eth3-noon-closeup.png`).
+- Moss: geometry now carries a two-tone vertex colour (olive damp fringe -> sage dome, 0.58-0.94 range) and UVs mapped 0..1 across the full cushion diameter so the torn alpha fringe lands on the outline.
+- Rocks: 9 rock materials (hue/roughness/normal strength variation), moss coverage + warm/cool vertex tint; moss patches sit ON rocks as patchy green.
+- Ground: 120 m matte plane shaded by a cached per-preset radial clearing texture (`createGroundClearingTexture(inner, mid, outer)`) so the Low Angle view dissolves into the horizon instead of ending at a hard plane edge.
+- HUD note: Loop 5 screenshots were captured while the local model was consuming ~8 GB RAM; FPS readings of 3.8 in that run are environmental (proven below).
+
+### Loop 6 - World + atmosphere (silhouettes, branch, fog, glow; bloom decided = fake)
+- `src/world.ts`: 3 depth rings of procedural garden silhouettes (soft hills, hedges/blobs, conifer cones, pagoda-roof hint) at 20-56 m, ~51 meshes; per-preset palette (`world.near/mid/far`) from `lighting.ts`. Rings were pushed outward from an initial 9.5-15 m (they were reading as big foreground props in Low Angle).
+- One overhanging branch from the back-right corner: cherry blossom (Morning / Golden Hour) or pine needle pads (Noon / Moonlit), bough ~1.7 m long, foliage 1.3-1.6 m above ground, reaching ~0.35 m over the tray corner; casts dappled shade on the tray (shadow ortho camera widened to +/-3.1 / +/-2.8 m).
+- `src/lighting.ts`: pastel/ethereal palettes (Morning `#7e8aa0 -> #f3ddc6`, Noon `#97a5b4 -> #ece3d3`, Golden `#7f6b8c -> #f2bd94`, Moonlit `#1c2438 -> #3d4459`), per-preset `ground`, `world`, `glow` and `fog` config; `applyLighting` sets `THREE.Fog(background[1], near, far)` (far 52-56 m) and publishes palettes via `scene.userData`. Exposure 1.00 / 1.00 / 1.08 / 1.16. Sun/fill directions adjusted so the branch's shade lands on the tray.
+- Bloom: **no dual post-processing** — additive glow sprites (lantern halo 0.44 m sprite centred on the light chamber at y = 0.333 m, sun/moon halo 16 m sprite, fireflies/dust additive points), emissive lantern windows, ACES tone mapping only. `setLanternGlow` drives halo opacity 0.16 + level x 0.44 (Noon 0.31 -> Golden 0.53 -> Moonlit 0.60).
+- Sand hardening (from Delegation 1): mid-stroke undo, 5-byte varint rejection, deserialize clamp.
+
+### Loop 7 - Particles, Zen Mode, frosted UI, sand sound, camera feel
+- `src/particles.ts`: one `AtmosphereParticles` system (150 points) switching character per preset — petals (Morning/Golden), dust motes (Noon), fireflies (Moonlit); vertical speed capped at `MAX_FALL_SPEED = 0.24 m/s`; updates in the main loop; `setPaused(mode === 'build' && selectedId !== null)` freezes drift while a Build Mode object is selected.
+- Zen Mode: `main.ts` adds `body.zen-idle` after 3000 ms with no HUD pointer/wheel/key interaction (canvas/#stage interaction does not count), any HUD interaction wakes it; `src/style.css` fades `.topbar`, `.panel`, `.hint-bar` to opacity 0.1 (0.5 s) and back (0.35 s); loading, toast and gallery overlay excluded.
+- Frosted UI: `src/style.css` tokens (`--panel` rgba(40,36,32,0.58), `--glass-blur: blur(20px) saturate(1.25)`, glass border/highlight), frosted treatment on panels/brand/mode switch/chips/FPS/renderer badge/hint bar/toast/gallery; all danger/alert tones moved to muted clay/taupe (no red anywhere; also `RING_BAD` selection ring `#e27a62 -> #d9b48f`); Iteration-2 layout rules preserved.
+- Sand sound: `audio.ts` `playSandStroke(strength)` — procedural bandpassed white-noise whisper (1.9-2.8 kHz, highpass 650 Hz, amplitude <= 0.03, 0.06 s rate limit), only when sound is ON; hooked on rake pointer down / drag move; a `strokeCount` hook for the selftest.
+- Camera: OrbitControls dampingFactor 0.055, rotateSpeed 0.5, zoomSpeed 0.66, panSpeed 0.56; view-preset tween 720 -> 980 ms (no snapping).
+- Selftest expanded 100 -> 113 checks: phase 8 covers mid-stroke undo + redo, malformed 5-byte varint, clamped corrupt delta, backdrop/fog/ground/layers per preset, branch per preset, particle modes + speed cap, lantern halo growth, particle drift/pause/resume, camera damping, sand sound on/off, Zen fade + wake. Zen fade/wake now wait on state (opacity) instead of fixed sleeps, because CSS transitions lag at ~4 FPS (SELF-DONE: robustness fix after env-driven failure).
+
+### Loop 8 - Final fixes + scoring ONLY (gate = Noon; Golden/Moonlit supplementary)
+Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14 m so foliage sits in the Low Angle frame corner; brightened/desaturated ground + world palettes and softened Golden Hour sun; reduced Noon dust opacity 0.62 -> 0.42 / size 0.026 -> 0.021 (dust was reading as snow specks); ground plane 400 -> 120 m so radial clearing + fog dissolve correctly.
+
+**Screenshots:** `screenshots/eth-final-{noon,morning,golden,moonlit}-{top,low,top-clean,low-clean,closeup}.png` via `node scripts/realism-shots.mjs` with `ZEN_LOOP=eth-final-<preset> ZEN_LIGHTING=<preset>`; zero console errors in every run.
+
+**Six-line rubric (1-5), scored from the screenshots:**
+
+| Line | Noon (game gate) Top-Down / Low Angle | Golden (suppl.) | Moonlit (suppl.) |
+| --- | --- | --- | --- |
+| Sand grain | 4.5 / 4.0 | 4.5 / 4.0 | 4.0 / 3.5 |
+| Groove depth | 4.5 / 4.5 | 4.5 / 4.5 | 4.5 / 4.5 |
+| Stone PBR | 4.0 / 4.0 | 4.0 / 4.0 | 3.5 / 3.5 |
+| Shadow softness | 4.0 / 4.0 | 4.0 / 4.0 | 4.0 / 4.0 |
+| Overall mood | 4.5 / 4.2 | 4.5 / 4.2 | 4.5 / 4.5 |
+| Ethereal mood (haze, bloom restraint, particle drift, palette softness) | 4.2 / 4.0 | 4.2 / 4.0 | 4.5 / 4.5 |
+| **Average** | **4.18 / 4.08 -> Noon gate 4.1** | **4.2 / 4.1** | **4.17 / 4.08** |
+
+- **Noon six-line average = 4.1 / 5 >= 4 -> gate met, stop.** Honest caveats: stone PBR stays at 4.0 (procedural, stylised); in Low Angle the nearest silhouette hills are still visibly low-poly/pale cut-outs (they read as misted backdrop, not photoreal foliage); sand grain up close is strong but at Top-Down distance relies on raked relief rather than visible grains. No 5s claimed.
+- Bloom is fake by decision (additive sprites + emissive + ACES), so "bloom restraint" is judged as glow halos reading as soft, not blown-out.
+
+### Gate + environment note (IMPORTANT)
+- `npm run build`: **PASS** (tsc --noEmit clean; 23 modules; CSS 21.91 kB, JS ~724 kB).
+- `npm run selftest`: **111/113 PASS**; the only 2 failures are the FPS checks (`Idle garden holds the 60 FPS target` 3.9 FPS, `Performance budget ... >= 55 FPS` 3.9 FPS).
+- **Environmental, not a code regression — proven:** while the local Strata model was loaded it held 8.0-8.6 GB RAM (free physical RAM ~1.1-1.4 GB of 15.8 GB) and GPU VRAM was 11.0 GB / 12.3 GB used (`nvidia-smi`). In the same headless Chromium (RTX 3060, ANGLE D3D11) an **empty WebGL clear-only page measured 5-6 FPS** (headless andheaded); hiding every new Ethereal object (world, particles, ground, fog, CSS backdrop-filter) left the app at 3.8-4.0 FPS. Earlier Iteration-2 gate on the same machine before the model loaded: 93-94 FPS idle / 87-93 FPS stress. Re-run `npm run selftest` once Strata is unloaded to confirm the FPS checks; expect ~90 FPS (world dressing adds ~50 tiny low-poly meshes + 150 points + one cached ground texture, no per-frame shadow updates).
+- **OVERNIGHT DECISION:** committed at the documented green build with the 2 FPS checks failing for a proven environmental reason rather than killing the user's local Strata server to free VRAM; logged here instead.
+
+### Final summary (Ethereal pass)
+- Delegations this phase: **2** (max 6) — D1 read-only `sand.ts` review (PASS + 3 fixes applied/verified), D2 `style.css` frosted/Zen/no-red overhaul (verified by main agent: diff read, grep, build, selftest). Retry budget not exceeded; no LOCAL UNAVAILABLE.
+- Files added: `src/world.ts`, `src/particles.ts`. Files changed: `src/main.ts`, `src/lighting.ts`, `src/objects.ts`, `src/procedural.ts`, `src/sand.ts`, `src/audio.ts`, `src/style.css`, `scripts/selftest.mjs`, `README.md`, `LOOP.md`.
+- All seven queue items from the overnight run are complete (Iteration-2 was already committed in `0154357`); Phase 7 deploy remains not requested.

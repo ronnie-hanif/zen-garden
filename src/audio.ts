@@ -15,6 +15,10 @@ export class AmbientAudio {
   private running = false;
   private chimeTimer = 0;
   private noteTimers = new Set<number>();
+  /** Short white-noise loop used for the very soft sand-stroke whisper. */
+  private sandBuffer: AudioBuffer | null = null;
+  private lastStrokeAt = 0;
+  private strokePlays = 0;
 
   private static readonly TARGET_VOLUME = 0.2;
   private static readonly PENTATONIC = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33]; // D4 E4 F#4 A4 B4 D5
@@ -25,6 +29,11 @@ export class AmbientAudio {
 
   get contextState(): string {
     return this.ctx ? this.ctx.state : 'closed';
+  }
+
+  /** How many sand-stroke whispers have actually been played (selftest hook). */
+  get strokeCount(): number {
+    return this.strokePlays;
   }
 
   private buildGraph(): AudioContext {
@@ -117,7 +126,67 @@ export class AmbientAudio {
     airGain.connect(master);
     air.start();
 
+    // 1-second bright-noise loop for the soft sand stroke sound (sifted through a bandpass).
+    const sandLen = Math.floor(ctx.sampleRate * 1);
+    const sandBuf = ctx.createBuffer(1, sandLen, ctx.sampleRate);
+    const sandData = sandBuf.getChannelData(0);
+    let sSeed = 7654321;
+    const sRnd = (): number => {
+      sSeed = (Math.imul(sSeed, 1664525) + 1013904223) >>> 0;
+      return sSeed / 4294967296;
+    };
+    for (let i = 0; i < sandLen; i++) {
+      sandData[i] = (sRnd() * 2 - 1) * 0.55 + (sRnd() * 2 - 1) * 0.15;
+    }
+    this.sandBuffer = sandBuf;
+
     return ctx;
+  }
+
+  /**
+   * Very soft procedural sand-stroke whisper (band-passed noise swell, ~0.19 s).
+   * Only audible while sound is ON; rate-limited so a continuous stroke reads as a hush.
+   * strength 0..1 scales the level (never louder than the wind bed).
+   */
+  playSandStroke(strength = 1): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    const buf = this.sandBuffer;
+    if (!this.running || !ctx || !master || !buf || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    if (now - this.lastStrokeAt < 0.06) return;
+    this.lastStrokeAt = now;
+    const t = now + 0.008;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1900 + Math.random() * 900;
+    band.Q.value = 0.65;
+    const shelf = ctx.createBiquadFilter();
+    shelf.type = 'highpass';
+    shelf.frequency.value = 650;
+    const gain = ctx.createGain();
+    const amp = 0.03 * Math.max(0.15, Math.min(1, strength));
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(amp, t + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    src.connect(band);
+    band.connect(shelf);
+    shelf.connect(gain);
+    gain.connect(master);
+    src.start(t, Math.random() * 0.6, 0.26);
+    this.strokePlays++;
+    src.onended = () => {
+      try {
+        src.disconnect();
+        band.disconnect();
+        shelf.disconnect();
+        gain.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    };
   }
 
   private scheduleNextChime(): void {

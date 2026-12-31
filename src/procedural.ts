@@ -105,13 +105,15 @@ export interface SandTextures {
 }
 
 /**
- * Procedural sand grain set: 512px albedo, tangent-space normal and roughness.
- * Tiled 9x6 on the 3.0m x 2.0m sand bed -> ~0.65mm per texel, so individual
- * grains resolve at a 0.3m viewing distance.
+ * Procedural sand grain set: 1024px albedo, tangent-space normal and roughness.
+ * Tiled 6x4 on the 3.0m x 2.0m sand bed -> ~0.49 mm per texel. Grains are built from a
+ * tileable Voronoi cell field (~1.1 mm cells) so each grain has its own rounded dome,
+ * colour, roughness and sparkle instead of per-pixel salt-and-pepper noise; individual
+ * grains resolve at the 0.3 m close-up and still read as fine sand from Top-Down.
  */
 export function createSandTextures(): SandTextures {
-  const W = 512;
-  const H = 512;
+  const W = 1024;
+  const H = 1024;
   const [ca, ctxA] = makeCanvas(W, H);
   const [cn, ctxN] = makeCanvas(W, H);
   const [cr, ctxR] = makeCanvas(W, H);
@@ -120,43 +122,76 @@ export function createSandTextures(): SandTextures {
   const imgR = ctxR.createImageData(W, H);
   const heights = new Float32Array(W * H);
   const rough = new Float32Array(W * H);
-  const [br, bg, bb] = [217, 201, 163]; // #d9c9a3
+  const [br, bg, bb] = [221, 207, 171]; // warm cream leaning from spec sand #d9c9a3
+  const CELLS = 448; // ≈1.1 mm grain cells across one 0.5 m tile
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const u = x / W;
       const v = y / H;
-      const medium = tileFbm(u, v, 5, 4, 31);
+      const medium = tileFbm(u, v, 4, 4, 31);
       const coarse = tileFbm(u, v, 2, 3, 91);
       const cluster = tileNoise(u * 84, v * 84, 84, 73);
-      const grain = hash2(x, y, 7);
-      const grain2 = hash2(x, y, 23);
-      // Sparse mineral grains: dark feldspar, pale quartz, warm iron flecks.
-      const speck = hash2(x, y, 57);
+      const fine = hash2(x, y, 7);
+
+      // Tileable jittered-grid Voronoi: nearest grain centre + its per-grain seed.
+      const gx = u * CELLS;
+      const gy = v * CELLS;
+      const cx = Math.floor(gx);
+      const cy = Math.floor(gy);
+      let d1 = 9;
+      let grainId = 0;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          const ix = (((cx + ox) % CELLS) + CELLS) % CELLS;
+          const iy = (((cy + oy) % CELLS) + CELLS) % CELLS;
+          const px = cx + ox + 0.12 + 0.76 * hash2(ix, iy, 11);
+          const py = cy + oy + 0.12 + 0.76 * hash2(ix, iy, 37);
+          const dx = px - gx;
+          const dy = py - gy;
+          const d = dx * dx + dy * dy;
+          if (d < d1) {
+            d1 = d;
+            grainId = ix * CELLS + iy;
+          }
+        }
+      }
+      const edge = Math.sqrt(d1) / 0.78;
+      const dome = clamp01(1 - edge * edge); // 1 at grain crown, 0 at contact edge
+      const gSeed = grainId % (CELLS * CELLS);
+      const gv = hash2(gSeed, 7, 53); // per-grain brightness
+      const gh = hash2(gSeed, 17, 61); // per-grain height
+      const gp = hash2(gSeed, 23, 67); // per-grain roughness / mineral type
+
       let r = br;
       let g = bg;
       let b = bb;
-      // Grain-forward variation: per-texel grain + ~5 mm mineral clusters make sand read as
-      // granular at tray distance; low-frequency mottling stays subtle so tiling never shows.
-      const shade = (grain - 0.5) * 36 + (grain2 - 0.5) * 12 + (cluster - 0.5) * 20 + (medium - 0.5) * 12 + (coarse - 0.5) * 3;
+      const shade =
+        (gv - 0.5) * 30 * (0.55 + 0.45 * dome) +
+        (dome - 0.5) * 16 +
+        (cluster - 0.5) * 16 +
+        (medium - 0.5) * 13 +
+        (coarse - 0.5) * 4 +
+        (fine - 0.5) * 8;
       r += shade;
-      g += shade * 0.94;
-      b += shade * 0.8;
-      if (speck < 0.045) {
-        const k = 0.72 + hash2(x, y, 58) * 0.18;
+      g += shade * 0.95;
+      b += shade * 0.82;
+      // Mineral flecks: pale quartz (slightly cool, smooth), dark feldspar, warm iron.
+      if (gp < 0.035) {
+        const k = 1.12 + gh * 0.1;
+        r = Math.min(255, r * k * 0.98);
+        g = Math.min(255, g * k);
+        b = Math.min(255, b * k * 1.04);
+      } else if (gp > 0.965) {
+        const k = 0.7 + gh * 0.14;
         r *= k;
         g *= k * 0.96;
         b *= k * 0.88;
-      } else if (speck > 0.955) {
-        const k = 1.08 + hash2(x, y, 59) * 0.1;
-        r = Math.min(255, r * k);
-        g = Math.min(255, g * k);
-        b = Math.min(255, b * k);
-      } else if (speck > 0.935) {
+      } else if (gp > 0.93) {
         r *= 1.04;
-        g *= 0.98;
-        b *= 0.88;
+        g *= 0.985;
+        b *= 0.9;
       }
       const p = i * 4;
       imgA.data[p] = Math.max(0, Math.min(255, r));
@@ -164,15 +199,15 @@ export function createSandTextures(): SandTextures {
       imgA.data[p + 2] = Math.max(0, Math.min(255, b));
       imgA.data[p + 3] = 255;
 
-      // Height: crisp per-grain bumps + clustered grit + soft dune undulation.
-      const h = grain * 0.55 + grain2 * 0.28 + cluster * 0.34 + medium * 0.32 + coarse * 0.1;
-      heights[i] = h;
-      rough[i] = 0.84 + (grain2 - 0.5) * 0.16 + (cluster - 0.5) * 0.1 + (medium - 0.5) * 0.06;
+      // Height: rounded grain domes + ~8 mm grit clusters + soft undulation.
+      heights[i] = dome * 0.62 * (0.62 + 0.38 * gh) + cluster * 0.17 + medium * 0.2 + coarse * 0.07 + fine * 0.1;
+      // Roughness: grains vary from satin quartz to matte feldspar; crevices are rougher.
+      rough[i] = 0.82 + (gp - 0.5) * 0.26 + (1 - dome) * 0.08 + (cluster - 0.5) * 0.07;
     }
   }
 
   const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
-  const strength = 2.6;
+  const strength = 3.3;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -202,13 +237,11 @@ export function createSandTextures(): SandTextures {
   ctxN.putImageData(imgN, 0, 0);
   ctxR.putImageData(imgR, 0, 0);
 
-  // Albedo tiles at 6×4 (≈1.0 mm/texel) so grain clusters still read from the top-down camera
-  // and individual grains resolve at a 0.3 m viewing distance; normals tile at 10×7 (≈0.6 mm)
-  // for crisp relief; roughness uses 7×5. All maps are procedural noise.
+  // All three maps share 6x4 tiling so grain albedo, normal and roughness line up exactly.
   return {
     map: finishTexture(ca, { srgb: true, repeat: [6, 4] }),
-    normalMap: finishTexture(cn, { repeat: [10, 7] }),
-    roughnessMap: finishTexture(cr, { repeat: [7, 5] }),
+    normalMap: finishTexture(cn, { repeat: [6, 4] }),
+    roughnessMap: finishTexture(cr, { repeat: [6, 4] }),
   };
 }
 
@@ -705,4 +738,32 @@ export function createMossTextures(seed = 11): StoneTextures {
     normalMap: finishTexture(cn, { repeat: [1, 1] }),
     roughnessMap: finishTexture(cr, { repeat: [1, 1] }),
   };
+}
+
+/**
+ * Soft radial glow sprite (procedural canvas): white core fading smoothly to transparent.
+ * Used tinted + additive for fake highlight bloom (sun/moon halo, lantern halo, particles).
+ */
+export function createSoftGlowTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.18, 'rgba(255,255,255,0.82)');
+    g.addColorStop(0.42, 'rgba(255,255,255,0.34)');
+    g.addColorStop(0.72, 'rgba(255,255,255,0.09)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }

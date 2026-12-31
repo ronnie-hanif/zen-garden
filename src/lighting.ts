@@ -31,7 +31,15 @@ interface PresetConfig {
   fill: { color: string; intensity: number; position: [number, number, number] };
   hemi: { sky: string; ground: string; intensity: number };
   ambient: { color: string; intensity: number };
+  /** Ground clearing palette: near-tray colour -> mid distance; outer = backdrop horizon. */
+  ground: { inner: string; mid: string };
   shadowRadius: number;
+  /** Depth haze matched to the backdrop horizon: light fog fades far silhouettes instead of cutting off. */
+  fog: { near: number; far: number };
+  /** Distant garden silhouette colours (near / mid / far layers). */
+  world: { near: string; mid: string; far: string };
+  /** Faked highlight bloom: additive sun-glow sprite colour + opacity. */
+  glow: { color: string; opacity: number };
 }
 
 // Tuned against the Phase 5 realism screenshots: slightly lower key light and exposure
@@ -39,40 +47,60 @@ interface PresetConfig {
 // while hemisphere/ground fill preserves detail in shadows.
 const CONFIG: Record<LightingPreset, PresetConfig> = {
   morning: {
-    background: ['#25231f', '#3b3630'],
+    // Ethereal dawn: soft lavender-blue sky melting into peach-cream horizon haze.
+    background: ['#7e8aa0', '#f3ddc6'],
     exposure: 1.0,
-    sun: { color: '#ffe1bc', intensity: 2.2, position: [-3.4, 4.1, 3.0] },
-    fill: { color: '#c6d4e8', intensity: 0.38, position: [3.2, 2.4, -2.0] },
-    hemi: { sky: '#d8e0ec', ground: '#6d5b46', intensity: 0.56 },
-    ambient: { color: '#ffe9d2', intensity: 0.12 },
-    shadowRadius: 8,
+    sun: { color: '#ffe3c4', intensity: 2.0, position: [2.9, 4.3, -1.6] },
+    fill: { color: '#cdd7ec', intensity: 0.42, position: [-3.2, 2.4, 2.0] },
+    hemi: { sky: '#e3e6ee', ground: '#7b6a55', intensity: 0.62 },
+    ambient: { color: '#ffead6', intensity: 0.14 },
+    ground: { inner: '#625d53', mid: '#a79c8b' },
+    shadowRadius: 9,
+    fog: { near: 9, far: 56 },
+    world: { near: '#7b8072', mid: '#a3a292', far: '#d4c5b6' },
+    glow: { color: '#ffd9b0', opacity: 0.3 },
   },
   noon: {
-    background: ['#23211e', '#38332d'],
-    exposure: 0.98,
-    sun: { color: '#fff0d8', intensity: 2.3, position: [2.6, 6.0, 2.4] },
-    fill: { color: '#c9d5e5', intensity: 0.34, position: [-3.0, 2.4, -2.2] },
-    hemi: { sky: '#dfe8f2', ground: '#8a7a62', intensity: 0.5 },
-    ambient: { color: '#fff4e4', intensity: 0.08 },
-    shadowRadius: 8,
+    // Clear high sun, soft pastel blue sky and warm cream haze (neutral scoring preset).
+    background: ['#97a5b4', '#ece3d3'],
+    exposure: 1.0,
+    sun: { color: '#fff1dc', intensity: 2.25, position: [2.6, 6.0, 2.4] },
+    fill: { color: '#cbd8e8', intensity: 0.36, position: [-3.0, 2.4, -2.2] },
+    hemi: { sky: '#e6edf4', ground: '#948672', intensity: 0.55 },
+    ambient: { color: '#fff5e8', intensity: 0.1 },
+    ground: { inner: '#77716a', mid: '#b3aa9c' },
+    shadowRadius: 9,
+    fog: { near: 9, far: 56 },
+    world: { near: '#7d8677', mid: '#a2a594', far: '#d6cec0' },
+    glow: { color: '#fff2da', opacity: 0.22 },
   },
   golden: {
-    background: ['#221e1a', '#3f3329'],
-    exposure: 1.04,
-    sun: { color: '#ffb066', intensity: 2.95, position: [-4.0, 2.3, 2.7] },
-    fill: { color: '#9bb1d8', intensity: 0.32, position: [3.0, 2.0, -2.4] },
-    hemi: { sky: '#e9b88f', ground: '#5b4535', intensity: 0.42 },
-    ambient: { color: '#ffd1a1', intensity: 0.1 },
-    shadowRadius: 9,
+    // Dusk rose-amber: mauve sky, glowing apricot horizon, long soft shadows.
+    background: ['#7f6b8c', '#f2bd94'],
+    exposure: 1.08,
+    sun: { color: '#ffc193', intensity: 2.6, position: [3.4, 2.6, -2.2] },
+    fill: { color: '#a4b6dc', intensity: 0.4, position: [-3.0, 2.0, 2.2] },
+    hemi: { sky: '#f0c9ab', ground: '#70594a', intensity: 0.58 },
+    ambient: { color: '#ffd8ad', intensity: 0.13 },
+    ground: { inner: '#78685e', mid: '#b89b88' },
+    shadowRadius: 10,
+    fog: { near: 9, far: 56 },
+    world: { near: '#84716a', mid: '#ad9384', far: '#e6bfa6' },
+    glow: { color: '#ffc18a', opacity: 0.42 },
   },
   moonlit: {
-    background: ['#0e1117', '#1c2029'],
-    exposure: 1.18,
-    sun: { color: '#a9c4f2', intensity: 1.35, position: [-2.8, 4.4, -2.2] },
-    fill: { color: '#6f86b8', intensity: 0.38, position: [3.2, 2.0, 2.8] },
-    hemi: { sky: '#33415e', ground: '#16171d', intensity: 0.58 },
-    ambient: { color: '#9fb4e0', intensity: 0.16 },
-    shadowRadius: 8,
+    // Cool slate night, never pure black; moon-blue haze and lantern warmth.
+    background: ['#1c2438', '#3d4459'],
+    exposure: 1.16,
+    sun: { color: '#b3c8f2', intensity: 1.45, position: [2.6, 4.4, -1.8] },
+    fill: { color: '#7d93c2', intensity: 0.42, position: [-3.2, 2.0, 2.8] },
+    hemi: { sky: '#3d4a68', ground: '#22242c', intensity: 0.62 },
+    ambient: { color: '#a9bce4', intensity: 0.18 },
+    ground: { inner: '#242832', mid: '#3b4254' },
+    shadowRadius: 9,
+    fog: { near: 8, far: 52 },
+    world: { near: '#2e3546', mid: '#3d465b', far: '#555e76' },
+    glow: { color: '#bcd2ff', opacity: 0.26 },
   },
 };
 
@@ -89,10 +117,11 @@ function ensureRig(scene: THREE.Scene): Rig {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 16;
-  sun.shadow.camera.left = -2.6;
-  sun.shadow.camera.right = 2.6;
-  sun.shadow.camera.top = 2.3;
-  sun.shadow.camera.bottom = -2.3;
+  // Slightly wider than the tray so the overhanging branch casts dappled shade onto the sand.
+  sun.shadow.camera.left = -3.1;
+  sun.shadow.camera.right = 3.1;
+  sun.shadow.camera.top = 2.8;
+  sun.shadow.camera.bottom = -2.8;
   sun.shadow.bias = -0.00035;
   sun.shadow.normalBias = 0.022;
   sun.target.position.set(0, 0.08, 0);
@@ -163,9 +192,17 @@ export function applyLighting(scene: THREE.Scene, preset: LightingPreset): void 
   const rig = ensureRig(scene);
 
   scene.background = getBackdrop(cfg.background[0], cfg.background[1]);
-  scene.fog = null;
+  // Depth haze matched to the backdrop horizon colour: far silhouettes and the ground
+  // dissolve softly instead of ending at a hard line. Near limit keeps the tray crisp.
+  scene.fog = new THREE.Fog(cfg.background[1], cfg.fog.near, cfg.fog.far);
   scene.userData.lighting = preset;
   scene.userData.exposure = cfg.exposure;
+  // Main.ts builds the ground-clearing radial falloff from this palette so the near
+  // ground dissolves into the backdrop horizon colour instead of ending at a hard edge.
+  scene.userData.groundPalette = { inner: cfg.ground.inner, mid: cfg.ground.mid, outer: cfg.background[1] };
+  scene.userData.worldPalette = cfg.world;
+  scene.userData.glow = cfg.glow;
+  scene.userData.sunPosition = cfg.sun.position;
 
   rig.sun.color.set(cfg.sun.color);
   rig.sun.intensity = cfg.sun.intensity;

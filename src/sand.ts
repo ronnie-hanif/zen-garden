@@ -228,10 +228,12 @@ export class SandField {
   undo(): boolean {
     if (this.pendingStrokeBase && this.strokeActive) {
       // Undo pressed mid-stroke: cancel the stroke and restore the pre-stroke state.
+      // Snapshot the mid-stroke state first so redo can restore it (mirrors the normal path).
+      const midStroke = this.offsets.slice();
       this.offsets.set(this.pendingStrokeBase);
       this.pendingStrokeBase = null;
       this.strokeActive = false;
-      this.redoStack.push(this.offsets.slice());
+      this.redoStack.push(midStroke);
       this.version++;
       this.historyVersion++;
       this.markFullDirty();
@@ -533,7 +535,9 @@ export class SandField {
       let zz = 0;
       let shift = 0;
       for (;;) {
-        if (p >= payload.length || shift > 28) throw new Error('Corrupt sand data (varint)');
+        // Valid deltas need at most 2 bytes (max ±7250 units); reject any 5th byte so
+        // `<< shift` can never overflow 32 bits on malformed input.
+        if (p >= payload.length || shift > 21) throw new Error('Corrupt sand data (varint)');
         const b = payload[p++];
         zz |= (b & 0x7f) << shift;
         if ((b & 0x80) === 0) break;
@@ -541,7 +545,9 @@ export class SandField {
       }
       const delta = (zz >>> 1) ^ -(zz & 1);
       prev += delta;
-      offsets[i] = Math.fround(prev / QUANT_SCALE);
+      // Malformed deltas must not restore heights the brush engine could never produce.
+      const value = Math.fround(prev / QUANT_SCALE);
+      offsets[i] = clamp(value, SAND_MIN_OFFSET, SAND_MAX_OFFSET);
     }
     if (p !== payload.length) throw new Error('Corrupt sand data (trailing bytes)');
 

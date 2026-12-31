@@ -2,20 +2,32 @@
   --ink: #ece5d8;
   --ink-soft: #c8beac;
   --ink-dim: #918777;
-  --panel: rgba(31, 29, 26, 0.88);
+  /* Frosted-glass base: warm charcoal, ~0.58 alpha — readable over bright sand and moonlit scenes. */
+  --panel: rgba(40, 36, 32, 0.58);
   --panel-solid: #1f1d1a;
-  --panel-raised: #2a2723;
-  --panel-hover: #35312b;
+  --panel-raised: rgba(40, 36, 32, 0.5);
+  --panel-hover: rgba(40, 36, 32, 0.66);
   --line: rgba(236, 229, 216, 0.11);
   --line-strong: rgba(236, 229, 216, 0.2);
+  /* Soft 1px light glass border + inset top highlight for frosted panels. */
+  --glass-line: rgba(255, 248, 238, 0.16);
+  --glass-highlight: inset 0 1px 0 rgba(255, 248, 238, 0.1);
+  --glass-blur: blur(20px) saturate(1.25);
   --sand: #d9c9a3;
   --sand-bright: #efe3c2;
   --sand-deep: #b8a67e;
   --moss: #8ea56a;
-  --danger: #b15a45;
-  --danger-bright: #d27a62;
-  --shadow: 0 18px 44px rgba(0, 0, 0, 0.38), 0 2px 8px rgba(0, 0, 0, 0.24);
-  --radius: 16px;
+  /* Pastel accents used sparingly — soft sage focus ring, warm cream highlight. */
+  --accent-sage: #a9b99a;
+  --accent-cream: #efe3c2;
+  /* Muted clay/taupe replaces the old red warning tones — never red, never pure black. */
+  --clay: #8f7761;
+  --clay-line: rgba(190, 164, 140, 0.38);
+  --clay-text: #e7dccb;
+  --danger: rgba(143, 119, 97, 0.5);
+  --danger-bright: rgba(190, 164, 140, 0.6);
+  --shadow: 0 18px 44px rgba(40, 36, 32, 0.26), 0 2px 8px rgba(40, 36, 32, 0.16);
+  --radius: 20px;
   --font-ui: 'Avenir Next', 'Segoe UI', 'Helvetica Neue', system-ui, -apple-system, sans-serif;
   --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
 }
@@ -56,7 +68,7 @@ button {
 
 button:focus-visible,
 input:focus-visible {
-  outline: 2px solid var(--sand);
+  outline: 2px solid var(--accent-sage);
   outline-offset: 2px;
 }
 
@@ -172,11 +184,11 @@ input:focus-visible {
   gap: 11px;
   padding: 7px 14px 7px 9px;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-line);
   border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(40, 36, 32, 0.24), var(--glass-highlight);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .brand-mark {
@@ -190,7 +202,7 @@ input:focus-visible {
   font-family: var(--font-display);
   font-size: 19px;
   line-height: 1;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 238, 0.4), 0 2px 6px rgba(40, 36, 32, 0.3);
 }
 
 .brand-text h1 {
@@ -220,11 +232,11 @@ input:focus-visible {
   gap: 3px;
   padding: 4px;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-line);
   border-radius: 999px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(40, 36, 32, 0.24), var(--glass-highlight);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .mode-btn {
@@ -241,7 +253,7 @@ input:focus-visible {
   letter-spacing: 0.015em;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
 .mode-btn:hover {
@@ -252,9 +264,9 @@ input:focus-visible {
 .mode-btn.active {
   color: #262019;
   background: linear-gradient(180deg, var(--sand-bright), var(--sand));
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 248, 238, 0.2);
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 8px rgba(40, 36, 32, 0.28);
 }
 
 .mode-glyph {
@@ -272,15 +284,15 @@ input:focus-visible {
   height: 32px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-line);
   background: var(--panel);
   color: var(--ink-soft);
   font-size: 11.5px;
   letter-spacing: 0.02em;
   cursor: pointer;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
 .chip:hover {
@@ -320,19 +332,20 @@ input:focus-visible {
   margin-left: -6px;
   padding: 0 11px 0 9px;
   border-radius: 8px 999px 999px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-line);
   border-left: none;
   background: var(--panel);
   color: var(--sand-bright);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
+/* Low-FPS warning in a muted clay/taupe, not a red or orange alarm. */
 .fps-counter.low {
-  color: #e6a58f;
+  color: var(--clay);
 }
 
 .renderer-badge {
@@ -342,15 +355,15 @@ input:focus-visible {
   height: 32px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-line);
   background: var(--panel);
   color: var(--ink-soft);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.03em;
   white-space: nowrap;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .renderer-badge::before {
@@ -380,11 +393,11 @@ input:focus-visible {
   z-index: 15;
   padding: 14px;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(16px) saturate(1.08);
-  -webkit-backdrop-filter: blur(16px) saturate(1.08);
+  box-shadow: var(--shadow), var(--glass-highlight);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   max-height: calc(100vh - 132px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -497,7 +510,7 @@ input:focus-visible {
   color: var(--ink-soft);
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .tool-btn:hover {
@@ -520,7 +533,7 @@ input:focus-visible {
   border-radius: 9px;
   background: rgba(236, 229, 216, 0.06);
   color: var(--ink-soft);
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
 .tool-btn.active .tool-icon {
@@ -564,7 +577,7 @@ input:focus-visible {
   padding: 0 5px;
   border-radius: 6px;
   border: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.16);
+  background: rgba(40, 36, 32, 0.16);
   color: var(--ink-dim);
   font-size: 10px;
   font-weight: 600;
@@ -641,7 +654,7 @@ input[type='range']::-webkit-slider-thumb {
   border-radius: 50%;
   background: var(--sand-bright);
   border: 2px solid #2c241b;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 4px rgba(40, 36, 32, 0.4);
 }
 
 input[type='range']::-moz-range-track {
@@ -669,7 +682,7 @@ input[type='range']::-moz-range-thumb {
   gap: 3px;
   padding: 3px;
   border-radius: 9px;
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(40, 36, 32, 0.2);
   border: 1px solid var(--line);
 }
 
@@ -682,7 +695,7 @@ input[type='range']::-moz-range-thumb {
   color: var(--ink-soft);
   font-size: 11px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
 .segmented button:hover {
@@ -715,7 +728,7 @@ input[type='range']::-moz-range-thumb {
   letter-spacing: 0.015em;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.08s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .btn:hover:not(:disabled) {
@@ -735,13 +748,13 @@ input[type='range']::-moz-range-thumb {
 .btn.primary {
   color: #282017;
   background: linear-gradient(180deg, var(--sand-bright), var(--sand));
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 248, 238, 0.18);
   font-weight: 600;
 }
 
 .btn.primary:hover:not(:disabled) {
   background: linear-gradient(180deg, #f6ecd2, var(--sand-bright));
-  border-color: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 248, 238, 0.3);
 }
 
 .btn.ghost {
@@ -752,24 +765,25 @@ input[type='range']::-moz-range-thumb {
   background: rgba(236, 229, 216, 0.09);
 }
 
+/* Muted clay/taupe danger button — never red, never orange, never pure white. */
 .btn.danger-quiet {
-  color: #e3b6a6;
-  background: rgba(177, 90, 69, 0.1);
-  border-color: rgba(210, 122, 98, 0.24);
+  color: var(--clay-text);
+  background: rgba(143, 119, 97, 0.1);
+  border-color: var(--clay-line);
 }
 
 .btn.danger-quiet:hover:not(:disabled) {
-  background: rgba(177, 90, 69, 0.2);
-  border-color: rgba(210, 122, 98, 0.45);
-  color: #f6d2c5;
+  background: rgba(143, 119, 97, 0.2);
+  border-color: var(--danger-bright);
+  color: var(--clay-text);
 }
 
 .btn.danger-quiet.confirming {
-  color: #fff6ef;
+  color: var(--clay-text);
   background: var(--danger);
   border-color: var(--danger-bright);
   font-weight: 600;
-  box-shadow: 0 0 0 3px rgba(210, 122, 98, 0.18);
+  box-shadow: 0 0 0 3px rgba(190, 164, 140, 0.18);
 }
 
 .btn.wide {
@@ -797,10 +811,11 @@ input[type='range']::-moz-range-thumb {
   background: rgba(236, 229, 216, 0.09);
 }
 
+/* Muted clay hover for mini danger buttons — no red, no orange. */
 .mini-btn.danger:hover {
-  color: #f6d2c5;
-  border-color: rgba(210, 122, 98, 0.45);
-  background: rgba(177, 90, 69, 0.18);
+  color: var(--clay-text);
+  border-color: var(--danger-bright);
+  background: rgba(143, 119, 97, 0.18);
 }
 
 .panel-actions {
@@ -837,7 +852,7 @@ input[type='range']::-moz-range-thumb {
   color: var(--ink-soft);
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .light-card:hover {
@@ -849,7 +864,7 @@ input[type='range']::-moz-range-thumb {
   background: linear-gradient(135deg, rgba(217, 201, 163, 0.24), rgba(217, 201, 163, 0.1));
   border-color: rgba(217, 201, 163, 0.68);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px rgba(217, 201, 163, 0.16), 0 3px 10px rgba(0, 0, 0, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(217, 201, 163, 0.16), 0 3px 10px rgba(40, 36, 32, 0.2);
 }
 
 .light-card.active .light-label {
@@ -858,7 +873,7 @@ input[type='range']::-moz-range-thumb {
 }
 
 .light-card.active .light-swatch {
-  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.18), 0 0 0 2px rgba(217, 201, 163, 0.55);
+  box-shadow: inset 0 0 0 2px rgba(40, 36, 32, 0.18), 0 0 0 2px rgba(217, 201, 163, 0.55);
 }
 
 .light-swatch {
@@ -866,8 +881,8 @@ input[type='range']::-moz-range-thumb {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.16);
+  border: 1px solid rgba(255, 248, 238, 0.2);
+  box-shadow: inset 0 0 0 2px rgba(40, 36, 32, 0.16);
 }
 
 .light-text {
@@ -939,7 +954,7 @@ input[type='range']::-moz-range-thumb {
   color: var(--ink-soft);
   text-align: left;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .lib-card:hover {
@@ -962,7 +977,7 @@ input[type='range']::-moz-range-thumb {
   width: 23px;
   height: 23px;
   border-radius: 7px;
-  background: rgba(0, 0, 0, 0.22);
+  background: rgba(40, 36, 32, 0.22);
   color: var(--sand);
 }
 
@@ -1089,11 +1104,11 @@ input[type='range']::-moz-range-thumb {
   padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--line);
-  background: rgba(0, 0, 0, 0.24);
+  background: rgba(40, 36, 32, 0.24);
   color: var(--ink);
   font-size: 11.5px;
   outline: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 
 .save-row input[type='text']::placeholder {
@@ -1102,7 +1117,7 @@ input[type='range']::-moz-range-thumb {
 
 .save-row input[type='text']:focus {
   border-color: rgba(217, 201, 163, 0.55);
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(40, 36, 32, 0.32);
 }
 
 /* ───────────────────────── Hint + toast ───────────────────────── */
@@ -1116,8 +1131,8 @@ input[type='range']::-moz-range-thumb {
   max-width: min(720px, calc(100vw - 560px));
   padding: 7px 15px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: rgba(31, 29, 26, 0.8);
+  border: 1px solid var(--glass-line);
+  background: rgba(40, 36, 32, 0.8);
   color: var(--ink-soft);
   font-size: 11px;
   letter-spacing: 0.02em;
@@ -1126,8 +1141,8 @@ input[type='range']::-moz-range-thumb {
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .hint-bar kbd {
@@ -1152,15 +1167,17 @@ input[type='range']::-moz-range-thumb {
   padding: 9px 16px;
   border-radius: 999px;
   border: 1px solid rgba(217, 201, 163, 0.28);
-  background: rgba(31, 29, 26, 0.96);
+  background: rgba(40, 36, 32, 0.96);
   color: var(--ink);
   font-size: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 12px 32px rgba(40, 36, 32, 0.4);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.25s ease, transform 0.25s ease;
   max-width: min(520px, calc(100vw - 32px));
   text-align: center;
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .toast.show {
@@ -1168,9 +1185,10 @@ input[type='range']::-moz-range-thumb {
   transform: translate(-50%, 0);
 }
 
+/* Error toast in muted clay/taupe — no red, no orange alarm. */
 .toast.error {
-  border-color: rgba(210, 122, 98, 0.5);
-  color: #f6d2c5;
+  border-color: var(--danger-bright);
+  color: var(--clay-text);
 }
 
 /* ───────────────────────── Gallery overlay ───────────────────────── */
@@ -1201,9 +1219,11 @@ input[type='range']::-moz-range-thumb {
   max-height: min(760px, calc(100vh - 44px));
   padding: 22px;
   border-radius: 22px;
-  border: 1px solid var(--line-strong);
-  background: linear-gradient(180deg, #25221e, #1c1a17);
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--glass-line);
+  background: linear-gradient(180deg, rgba(40, 36, 32, 0.55), rgba(40, 36, 32, 0.42));
+  box-shadow: 0 32px 90px rgba(40, 36, 32, 0.6), var(--glass-highlight);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   animation: gallery-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
@@ -1253,13 +1273,13 @@ input[type='range']::-moz-range-thumb {
   border: 1px solid var(--line);
   background: rgba(236, 229, 216, 0.035);
   overflow: hidden;
-  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .gallery-card:hover {
   border-color: var(--line-strong);
   transform: translateY(-2px);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 14px 30px rgba(40, 36, 32, 0.3);
 }
 
 .gallery-thumb {
@@ -1345,7 +1365,7 @@ input[type='range']::-moz-range-thumb {
   min-height: 31px;
   color: #282017;
   background: linear-gradient(180deg, var(--sand-bright), var(--sand));
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 248, 238, 0.18);
   font-weight: 600;
 }
 
@@ -1365,7 +1385,7 @@ input[type='range']::-moz-range-thumb {
   padding: 0 9px;
   border-radius: 8px;
   border: 1px solid rgba(217, 201, 163, 0.55);
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(40, 36, 32, 0.32);
   color: var(--ink);
   font-size: 12px;
   outline: none;
@@ -1426,6 +1446,27 @@ input[type='range']::-moz-range-thumb {
   background: #1f1d1a;
   color: var(--ink);
   text-align: center;
+}
+
+/* ───────────────────────── Zen Mode ───────────────────────── */
+
+/* Zen Mode: after 3 s with no UI interaction the HUD chrome fades to
+   near-invisible so the tray reads as a pure object to fidget with.
+   Any key or mouse movement restores it. The loading screen, toast and
+   gallery overlay are deliberately NOT faded — they stay fully visible. */
+
+.topbar,
+.panel,
+.hint-bar {
+  opacity: 1;
+  transition: opacity 0.35s ease;
+}
+
+body.zen-idle .topbar,
+body.zen-idle .panel,
+body.zen-idle .hint-bar {
+  opacity: 0.1;
+  transition: opacity 0.5s ease;
 }
 
 /* ───────────────────────── Responsive ───────────────────────── */
