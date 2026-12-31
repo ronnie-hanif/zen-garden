@@ -147,6 +147,48 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
   ];
   group.add(branchTube(bough, 0.022, bark, 7));
 
+  // Grounded trunk + root flare anchoring the bough just outside the back-right tray corner,
+  // so the branch reads connected instead of floating at Low Angle / Reset framings.
+  // Real-world scale: visible trunk section ~1.3 m tall (ground level to the bough junction),
+  // 0.10 m base diameter (radius 0.05), tapering to 0.068 m where it meets the bough.
+  // The base sits at ground level (y≈0) after the group's -0.14 offset, and every trunk/root
+  // point stays outside the tray footprint (x > 1.6, back-right corner side).
+  // Trunk is positioned along the right edge outside the tray (x > 1.6) so it stays in the
+  // Low Angle / Reset frame edge and visibly connects the bough to the ground.
+  const trunkLower: [number, number, number][] = [
+    [1.76, 0.14, -0.74],
+    [1.72, 0.52, -0.68],
+  ];
+  const trunkMid: [number, number, number][] = [
+    [1.72, 0.52, -0.68],
+    [1.7, 0.92, -0.58],
+    [1.72, 1.24, -0.5],
+  ];
+  const trunkUpper: [number, number, number][] = [
+    [1.72, 1.24, -0.5],
+    [1.74, 1.45, -0.42],
+  ];
+  // Overlapping tube segments share control points so the taper reads seamless; the top
+  // point [1.74, 1.45, -0.42] lands on the bough's [2.06, 1.38, -0.42] / [1.72, 1.52, -0.4] span.
+  group.add(branchTube(trunkLower, 0.05, bark, 7));
+  group.add(branchTube(trunkMid, 0.042, bark, 7));
+  group.add(branchTube(trunkUpper, 0.034, bark, 7));
+
+  // Two short buttress roots at the base, spreading outward-down to ground level (~0.05 m diameter).
+  const roots: [number, number, number][][] = [
+    [
+      [1.76, 0.36, -0.68],
+      [1.7, 0.2, -0.78],
+      [1.66, 0.14, -0.84],
+    ],
+    [
+      [1.78, 0.3, -0.66],
+      [1.86, 0.16, -0.84],
+      [1.9, 0.12, -0.9],
+    ],
+  ];
+  for (const pts of roots) group.add(branchTube(pts, 0.025, bark, 5));
+
   const twigs: [number, number, number][][] = [
     [
       [2.2, 1.3, -0.38],
