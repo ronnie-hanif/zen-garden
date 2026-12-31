@@ -769,3 +769,28 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=94.2`, `idleFps=94.7`, `errors=[]`; `fog_morning`: fog true, near 9/far 56, color `#f3ddc6`, world 51 silhouettes/3 layers/branch blossom/glow+fog true; `fog_noon`: 9/56 `#ece3d3`, pine; `fog_moonlit`: 8/52 `#3d4459`, pine. Selftest all four presets: morning `#f3ddc6` far 56, noon `#ece3d3` far 56, golden `#f2bd94` far 56, moonlit `#3d4459` far 52, 51 silhouettes/3 layers each.
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (FPS checks passed; zero console errors).
 - **Verdict:** PASS. No code change needed.
+
+### M20 - TARGET (written before checks/code)
+- **Loop:** M20 (Block B checkpoint: Loop 6 scoring under Noon; Golden/Moonlit supplementary).
+- **One check:** capture full hero-garden Top-Down, Low Angle and 0.32 m close-up under Noon via `realism-shots.mjs`; score six-line rubric (sand grain, groove depth, stone PBR, shadow softness, overall mood, ethereal mood) 1-5 honestly; verify FPS >= 55 and gate 114/114; no code change unless a screenshot regression appears.
+- **Measurable check:** `ZEN_LOOP=m20 ZEN_LIGHTING=noon node scripts/realism-shots.mjs` -> 11/11 hero objects placed, zero console errors, top/low FPS >= 55; build PASS; selftest **114/114**; checkpoint table logged and gate average >= 4.0.
+
+### M20 - Block B CHECKPOINT (Loop 6 scoring, Noon gate) - PASS
+- **TARGET:** full hero-garden Top-Down, Low Angle and 0.32 m close-up under Noon; six-line 1-5 scoring; FPS gate; no code change.
+- **Screenshots:** `screenshots/m20-{top,low,top-clean,low-clean,closeup}.png` via `ZEN_LOOP=m20 ZEN_LIGHTING=noon node scripts/realism-shots.mjs`; hero garden 11/11 placed, zero console errors. Top-Down clean: crisp rake/ring/spiral/wave medallions, moss-under-rock, basin water, bridge, pine and dappled pine-branch shade across top-right corner. Low Angle clean: pale sage hills/conifers dissolved by Noon haze, pine branch top-right, soft contact shadows, tray crisp. Close-up: individual ~1 mm Voronoi sand grains and rake groove relief readable, no grid/tiling seam.
+- **FPS:** Top-Down 94.6, Low Angle 95.2; selftest Idle 94.1, raking 95.1.
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** checks.
+
+| Line | Noon Top-Down | Noon Low Angle |
+| --- | --- | --- |
+| Sand grain | 4.5 | 4.0 |
+| Groove depth | 4.5 | 4.5 |
+| Stone PBR | 4.0 | 4.0 |
+| Shadow softness | 4.0 | 4.0 |
+| Overall mood | 4.5 | 4.2 |
+| Ethereal mood (haze, bloom restraint, particle drift, palette softness) | 4.2 | 4.0 |
+| **Average** | **4.28** | **4.12** |
+
+- **Checkpoint average: 4.2 / 5** (Top-Down 4.28, Low Angle 4.12) -> checkpoint gate (>= 4.0) met. Honest caveats: stones stay procedural-stylised (4.0); Low Angle distant hills/conifers read as soft low-poly shapes (ethereal 4.0); no 5s claimed.
+- **Block B delegation requirement:** D5 (@strata-coder world.ts audit) + D6 (@strata-reviewer lighting.ts + loop-shot branch/fog audit) both logged in this block, invoked together in one parallel block on disjoint read-only scopes, verified yes; gates run only after both idle.
+- **Verdict:** PASS. Block B remaining loops M18-M20: 3/3 passed. Program cumulative: 20 attempted / 20 passed (M1-M20).
