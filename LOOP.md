@@ -591,3 +591,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** `groundPresent=true`, `groundMap=true` (cached radial clearing texture), `fog=true` for both Noon and Morning; `startFps=95.2`, `idleFps=95.0`, zero console errors (added `ground` case to `scripts/loop-shot.mjs`).
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.2 FPS, raking 95.2 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M17 - PASS: Distant garden silhouettes sit behind the tray for every preset
+- **TARGET (before code):** verify the three silhouette rings (soft hills/hedges/conifers) render behind the tray under Low Angle in Morning, Noon and Moonlit, tinted per preset and pushed far enough to read as backdrop rather than foreground props; fix only if a preset loses silhouettes or they look like props.
+- **Screenshots:** `screenshots/m17-fog-{morning,noon,moonlit}-low.png` (Low Angle, HUD hidden; sheet `m17-sheet.png`) - Morning: blossom branch + petals, cream-rose hills against a lavender-to-peach horizon; Noon: pale sage hills, conifer cones, pine branch; Moonlit: dark indigo silhouettes with star field, lit lantern glow and silver-blue sand. In all three the silhouettes sit on the horizon line, well behind the tray, softened by haze.
+- **Metrics:** `world.silhouettes=51`, `layers=3`, branch `blossom` (Morning) / `pine` (Noon, Moonlit), `glow=true`, `fog=true` in all three presets; zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.2 FPS, raking 95.2 FPS). No code change needed.
+- **Verdict:** PASS.
