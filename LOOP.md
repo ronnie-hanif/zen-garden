@@ -453,3 +453,23 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Precondition — selftest:** `npm run build` state unchanged from `9929050`; `npm run selftest` = **111/113**, only the two FPS checks fail: `Idle garden holds the 60 FPS target` 3.9 FPS, `Performance budget: continuous raking stays >= 55 FPS` 4.0 FPS. Functional checks all PASS.
 - **Action per instruction:** logged **ENV-BLOCKED**, stopped immediately, no M-loops burned, no code changed. `@strata-coder` noted as LOCAL UNAVAILABLE this run (host GPU reserved for validation); no delegation attempted since the program halted at the baseline.
 - **Verdict:** **ENV-BLOCKED at M1 baseline** (0 loops attempted this resume). Commit: `M1: ENV-BLOCKED - baseline still 5.1 FPS blank page / 111 of 113 selftest`.
+
+---
+
+### RESUME #2 - host freed, baseline passes, program restarts at M1
+- Local Strata launch processes (`strata.exe` PID 25104 + its `strata.py launch` python tree) were stopped by the agent (user had stated Strata was unloaded; it was not - it still held ~7.5 GB RAM / ~11 GB VRAM). After stop: free RAM 10.16 GB / 15.8 GB, VRAM used 591 MiB / 12288 MiB. `@strata-coder` remains **LOCAL UNAVAILABLE** for this run (server down; main-only per fallback rule).
+- Blank WebGL2 page probe: **86.9 FPS** (RTX 3060, ANGLE D3D11, 1440x900) - passes > 55 precondition.
+- `npm run build`: PASS. `npm run selftest`: **113/113** - Idle 95.6 FPS, raking 95.5 FPS. Precondition met; M1 started.
+- New evidence tooling: `scripts/loop-shot.mjs` (per-loop state screenshots + JSON metrics; `sheet` mode builds contact sheets). Screenshots are gitignored; only the script is committed.
+
+### Backlog reconstructed for M1-M30 (Blocks A/B/C)
+- **Block A (M1-M10) mechanics/HUD validation:** M1 Build panel single-column + inspector; M2 mound rise ~2 cm; M3 object depression 8 mm x1.15 radius; M4 pattern cap 0.45 m + preview ring; M5 brush ring on all 6 tools; M6 clay/danger tones, no red; M7 undo/redo depth >= 20; M8 tool hotkeys 1-6 + tine spacing; M9 camera view presets; M10 Block A checkpoint (Loop 5 scoring).
+- **Block B (M11-M20) materials/world validation:** M11 sand grain close-up; M12 groove depth + ridge highlights; M13 rock roughness variation; M14 moss patch edge/two-tone; M15 moss on rock; M16 ground falloff to horizon; M17 silhouettes per preset; M18 overhanging branch + dappled shade; M19 fog/haze per preset; M20 glow sprites + Block B checkpoint (Loop 6 scoring).
+- **Block C (M21-M30) atmosphere/UI/feel validation:** M21 petals; M22 dust motes; M23 fireflies; M24 particle speed cap + pause when object selected; M25 Zen Mode fade/wake; M26 frosted panels; M27 sand stroke sound (default off); M28 camera damping/slowed presets; M29 hints/accessibility polish; M30 final checkpoint (perf, selftest, six-line scoring Noon gate + Golden/Moonlit, README + summary).
+
+### M1 - PASS: Build Mode single-column panel + inspector above library
+- **TARGET (written before code):** capture Build Mode with an object selected, verify the single scrollable right-panel column shows the inspector above the library; fix only if the screenshot shows a regression.
+- **Screenshot:** `screenshots/m1-build-selected.png` (1440x900) - Build Mode active, Round Rock L selected with clay selection ring on sand, inspector "Round Rock L" (Rotate 23 deg / Scale 1.00x / Delete Object) sits above the 17-card library inside one frosted scrollable column; HUD awake, FPS chip 95 FPS, renderer badge "WebGL 2 - forced", zero console errors.
+- **Metrics (loop-shot JSON):** `inspectorVisible=true`, `inspectorAboveLibrary=true`, `inspectorHeight=191`, `panelOverflow=auto`, `libraryOverflow=visible`, `cards=17`, `placed=[true,true,true]`, `startFps=94.4`, `idleFps=94.8`.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.6 FPS, raking 95.5 FPS); FPS >= 55. No code change needed (validation only; tooling + log committed).
+- **Verdict:** PASS. Loops: 1 attempted / 1 passed.
