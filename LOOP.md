@@ -494,3 +494,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** stamps wave/spiral/lines via real HUD clicks (`#pattern-presets`); at tool width 150% `getBrushInfo() = {tool:'pattern', radius:0.45, depth:0.0055, spacing:0.032, pattern:'lines', mode:'groove'}`; `brush-ring` `ringVisible=true`, `ringScale=0.45` (exactly equals the capped radius); relief over the stamped region **7.86 mm** (bounded, no runaway stacking). `startFps=96.7`, `idleFps=95.5`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.5 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M5 - PASS: Brush preview ring visible on all 6 tools with matching radius
+- **TARGET (before code):** verify the soft cream brush preview ring appears for every tool and its scale equals the tool's brush radius; fix only if a tool lacks the ring or the radius mismatches.
+- **Screenshots:** `screenshots/m5-ring-{rake,round-rake,smooth,stick,mound,pattern}.png` (Top-Down, 600x400 crops, contact sheet `m5-sheet.png`) - all six tools show a clean, soft, non-red ring at the pointer, sized per tool (smallest for Stick, largest for Pattern).
+- **Metrics:** visible=true for all 6; radius == ringScale in every case: rake 0.136, round-rake 0.200, smooth 0.160, stick 0.070, mound 0.160, pattern 0.300; ring opacity 0.68; `startFps=94.7`, `idleFps=94.4`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.0 FPS, raking 95.4 FPS). No code change needed.
+- **Verdict:** PASS.
