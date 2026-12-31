@@ -480,3 +480,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** baseline `getHeight(-1.2,-0.8)=0.0901`, peak `0.1105` -> **rise 2.04 cm** (spec ~2 cm), peak at `(-0.04, 0.10)`; brush `{tool:'mound', radius:0.16, depth:0.0035, mode:'raise'}`; `startFps=95.5`, `idleFps=94.6`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.8 FPS, raking 95.5 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M3 - PASS: Object placement presses ~8 mm depression (radius x1.15)
+- **TARGET (before code):** verify placing a rock stamps a visible sand depression ~8 mm deep with radius = footprint x1.15; fix only if off.
+- **Screenshot:** `screenshots/m3-depression.png` - Round Rock L seated in a soft basin in the sand; rim and shadow read clearly, grain intact, no hard edge.
+- **Metrics (flat sand, rock-round-large footprint 0.30 m at origin):** before `[0.0907, 0.0904, 0.0902, 0.0902, 0.0898]`, after `[0.0820, 0.0860, 0.0923, 0.0902, 0.0898]` at r = 0 / 0.20 / 0.30 / 0.36 / 0.45 m -> **delta [-8.7, -4.4, +2.1, 0, 0] mm** (centre ~8 mm depression, slight displaced rim at r=0.30 inside the 0.345 m = 0.30 x 1.15 basin edge). Rock longest dim 0.55 m (spec 0.55 m). `startFps=95.5`, `idleFps=95.2`.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.8 FPS, raking 95.3 FPS). No code change needed.
+- **Verdict:** PASS.
