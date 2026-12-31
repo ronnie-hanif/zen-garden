@@ -825,3 +825,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=94.5`, `idleFps=95.4`, `errors=[]`; particles `mode=petals`, `count=150`, `paused=false`, `maxFallSpeed=0.22`, `opacity=0.9`; sample over 0.7 s: `a=[1.769,1.936,0.100]` -> `b=[1.723,1.840,0.031]`, vertical speed 0.137 m/s / total 0.181 m/s (<= 0.24 m/s cap). Selftest particle check: mapping morning:petals/noon:dust/golden:petals/moonlit:fireflies, max vertical speed 0.230 m/s; drift 0.0243 m in 0.42 s, pause 0.000000 m, resume 0.0245 m.
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 95.2 FPS, raking 95.0 FPS; zero console errors).
 - **Verdict:** PASS (includes D7/D8 follow-up fixes: final vertical velocity clamp, pastel material bases, dead-term cleanup, loop-shot Zen timeout catches removed).
+
+### M22 - TARGET (written before checks/code)
+- **Loop:** M22 (Block C: dust motes).
+- **One check:** verify Noon switches the particle system to small warm dust motes hanging/drifting slowly in the sun (mode `dust`, subtle opacity, speed cap <= 0.24 m/s), not petals/fireflies and not snow-like; fix only if character is wrong or motion too fast.
+- **Measurable check:** loop-shot `particles-dust` (`m22-particles-dust.png`) shows subtle warm motes; JSON reports mode `dust`, opacity, maxFallSpeed, a/b drift; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M22 - PASS: Subtle warm dust motes under Noon
+- **Screenshot:** `screenshots/m22-particles-dust.png` (Noon, hero garden close view across pine/sand, HUD hidden) - sparse tiny warm motes hang in the sunlit air, subtle at 0.42 opacity, not snow-like, no petals/fireflies; calm still air.
+- **Metrics (loop-shot JSON):** `startFps=94.3`, `idleFps=94.6`, `errors=[]`; particles `mode=dust`, `count=150`, `paused=false`, `maxFallSpeed=0.055`, `opacity=0.42`; sample over 0.7 s: `a=[1.799,2.049,0.148]` -> `b=[1.784,2.049,0.120]`, vertical speed 0.0008 m/s / total 0.044 m/s (far below 0.24 m/s cap).
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 94.9 FPS, raking 95.4 FPS; zero console errors).
+- **Verdict:** PASS. No additional code change needed.
