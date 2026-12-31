@@ -556,3 +556,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** `startFps=94.4`, `idleFps=95.2`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.1 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M12 - PASS: Rake grooves show real depth shading and soft ridge highlights
+- **TARGET (before code):** verify raked grooves read with shadowed troughs and warm ridge crests at Top-Down (no flat decal look), and measure real heightfield relief; fix only if relief is missing or flat.
+- **Screenshot:** `screenshots/m12-grooves-top.png` (flat sand + 4 wooden-rake passes + concentric rings + spiral medallion, Top-Down crop) - every tine line has a dark trough and a lighter crest; rings and spiral keep crisp relief; no grid artifacts.
+- **Metrics:** heightfield min `0.0821` (trough) / max `0.0916` (ridge) -> **9.51 mm** peak-to-trough relief; `startFps=94.7`, `idleFps=94.5`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.7 FPS, raking 95.9 FPS). No code change needed (added `grooves` case to `scripts/loop-shot.mjs`).
+- **Verdict:** PASS.

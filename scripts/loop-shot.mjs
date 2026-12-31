@@ -460,6 +460,28 @@ if (SHOT === 'closeup-grain') {
   await clean(() => snap('closeup-grain'));
 }
 
+if (SHOT === 'grooves') {
+  await flat();
+  await page.evaluate(() => {
+    const s = window.__zen.sand;
+    s.beginStroke();
+    for (const z of [-0.45, -0.17, 0.11, 0.39]) for (let x = -1.0; x <= 0.25; x += 0.016) s.applyBrush(x, z, { radius: 0.186, depth: 0.006, tines: 9, spacing: 0.034, angle: 0, mode: 'groove' });
+    s.endStroke();
+    s.applyBrush(0.72, 0.1, { radius: 0.3, depth: 0.0064, spacing: 0.034, mode: 'groove', pattern: 'rings' });
+    s.applyBrush(0.72, 0.1, { radius: 0.16, depth: 0.0058, spacing: 0.03, mode: 'groove', pattern: 'spiral' });
+    s.clearHistory();
+  });
+  await page.evaluate(() => window.__zen.setView('top'));
+  await page.waitForTimeout(1200);
+  out.grooves = await page.evaluate(() => {
+    const s = window.__zen.sand;
+    let lo = Infinity, hi = -Infinity;
+    for (let x = -1.0; x <= 1.0; x += 0.02) for (let z = -0.6; z <= 0.6; z += 0.02) { const h = s.getHeight(x, z); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    return { troughY: Number(lo.toFixed(4)), ridgeY: Number(hi.toFixed(4)), depthMm: Number(((hi - lo) * 1000).toFixed(2)) };
+  });
+  await clean(() => snap('grooves-top', { clip: { x: 240, y: 150, width: 960, height: 600 } }));
+}
+
 if (SHOT === 'closeup-rock' || SHOT === 'closeup-moss' || SHOT === 'closeup-mossrock') {
   await hero();
   if (SHOT === 'closeup-rock') await setCam(-0.42, 0.44, 0.14, -0.98, 0.16, -0.2);
