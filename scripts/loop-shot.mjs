@@ -663,7 +663,7 @@ if (SHOT === 'sound') {
   await page.click('#sound-toggle');
   await page.waitForTimeout(150);
   out.sound = { a0, aOff, aOn, aOnAfter, label: await page.evaluate(() => document.getElementById('sound-toggle').textContent.trim()) };
-  await snap('sound-topbar', { clip: { x: 300, y: 0, width: 840, height: 70 } });
+  await snap('sound-topbar', { clip: { x: 0, y: 0, width: 1440, height: 70 } });
 }
 
 if (SHOT === 'camera') {

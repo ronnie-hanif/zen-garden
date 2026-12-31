@@ -882,3 +882,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON after fix):** `startFps=94.8`, `idleFps=94.9`, `errors=[]`; panel/left/hint/chip/fps all `blur:"blur(20px) saturate(1.25)"`, bg `rgba(40,36,32,0.58)` (hint 0.8), radii 20px / 999px, glass borders; topbar container transparent with blurred children; library card inner bg translucent `rgba(236,229,216,0.027)` radius 9px.
 - **Gate:** `npm run build` PASS (CSS 22.25 kB; dist contains unprefixed + prefixed backdrop-filter); `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; zero console errors).
 - **Verdict:** PASS after fix.
+
+### M27 - TARGET (written before checks/code)
+- **Loop:** M27 (Block C: sand stroke sound default OFF).
+- **One check:** verify ambient sound defaults OFF, toggling starts procedural WebAudio wind/chimes (no files/network), and soft sand-stroke whisper plays only while sound is ON, is very low amplitude (<= 0.03) and rate-limited (0.06 s); fix only if default ON, no sound on toggle, stroke sound leaks while off, or errors.
+- **Measurable check:** loop-shot `sound` captures `m27-sound-topbar.png`; JSON `a0.enabled=false`, `aOff.strokes=0`, `aOn.state=running`, `aOnAfter.strokes > aOn.strokes`, label toggles Sound on/off; selftest sound checks; code audit D8 verified amplitude/rate-limit; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M27 - PASS: Ambient sound defaults OFF and soft sand-stroke whisper plays only when ON
+- **Screenshot:** `screenshots/m27-sound-topbar.png` (full topbar crop, 1440x70; fixed loop-shot clip from old partial 840px crop) - "Sound off" chip visible next to FPS 100 and WebGL 2 indicator, frosted chips legible, no red/alarm styling.
+- **Metrics (loop-shot JSON):** `startFps=100`, `idleFps=99.8`, `errors=[]`; `a0={enabled:false,state:closed,strokes:0}`; `aOff={enabled:false,state:closed,strokes:0}` (no stroke sound while off); `aOn={enabled:true,state:running,strokes:0}` after toggle click; `aOnAfter={enabled:true,state:running,strokes:3}` after drag while on (rate-limited soft whispers); toggled back off -> label `Sound off`. Audio source audit D8: procedural-only WebAudio graph, no files/network, stroke amp <= 0.03 (audio.ts L170), 0.06 s rate limit (L157), fade-in 1.3 s / out 0.45 s, timers cleaned.
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; sound checks: default OFF, toggle running, mute OFF, sand strokes 0 -> 2 on -> 2 off; zero console errors).
+- **Verdict:** PASS. Harness clip fix only (`SELF-DONE: loop-shot sound topbar crop widened to show full control`); no app sound code change needed.
