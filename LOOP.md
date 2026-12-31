@@ -1176,3 +1176,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Settled petals proof (final Golden build):** after shows small pink 3D petals resting on sand near edges/bridge/basin, visible in `screenshots/look-L8-golden-top-clean.png` and `look-L8-golden-low-clean.png`; hidden under pine-preset Noon/Moonlit.
 - **FPS cost:** L5 original measured **0 FPS** (100/100); final reset look harness Noon 94.7 top / 93.2 low (total across all techniques <=10 FPS vs M30 100/100).
 - **Verdict:** PASS with embedded visual proof.
+
+### L6 - PASS (reset revalidation/proof): Branch anchored to grounded trunk
+- **Status:** technique already implemented and committed in earlier L6 (`071ee73`: tapered bark trunk 3 tubes + 2 buttress roots in `src/world.ts`, 0.10 m base diameter, grounded outside back-right tray corner, both blossom/pine groups, repositioned into Low Angle frame); no further code change after reset; production proof recaptured on final L3b build.
+- **Before/after pair (same camera, same hero garden, Noon Low Angle clean; branch/trunk is outside the 0.3 m material close-ups, so the same-camera Low Angle clean pair is the visual proof):**
+
+![L6 before low angle](screenshots/look-L5-noon-low-clean.png)
+![L6 after reset low angle](screenshots/look-L8-noon-low-clean.png)
+
+- **Visual change:** before shows branch/folliage entering from the upper right with no grounded support; after shows the dark trunk rooted at ground along the right frame edge rising to join the bough, with the overhanging pine canopy still framing the top-right.
+- **FPS cost:** L6 original **0 FPS** (100/100).
+- **Verdict:** PASS with embedded visual proof.
