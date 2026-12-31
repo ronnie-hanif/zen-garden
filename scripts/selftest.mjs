@@ -176,6 +176,119 @@ async function main() {
       check('FPS counter returns when toggled on', afterShow.hidden === false && afterShow.visible === true);
     }
 
+    // ── 3. Sand heightfield: rake, undo/redo, smoothing, reset ──────────
+    if (PHASE >= 1) {
+      section('Sand — rake stroke, undo/redo, smoothing, reset');
+      const { page } = webgl;
+      const sandSnapshot = () =>
+        page.evaluate(() => {
+          const s = window.__zen.sand;
+          let min = Infinity;
+          let max = -Infinity;
+          for (const v of s.offsets) {
+            if (v < min) min = v;
+            if (v > max) max = v;
+          }
+          return {
+            serial: s.serialize(),
+            checksum: s.checksum(),
+            undo: s.undoDepth,
+            redo: s.redoDepth,
+            min,
+            max,
+          };
+        });
+      const dragWorld = async (a, b, steps = 28) => {
+        const pts = await page.evaluate(
+          ([pa, pb]) => [window.__zen.worldToScreen(pa[0], pa[1], pa[2]), window.__zen.worldToScreen(pb[0], pb[1], pb[2])],
+          [a, b],
+        );
+        await page.mouse.move(pts[0].x, pts[0].y);
+        await page.mouse.down();
+        await page.mouse.move(pts[1].x, pts[1].y, { steps });
+        await page.mouse.up();
+        await page.waitForTimeout(180);
+      };
+
+      const initial = await sandSnapshot();
+      await dragWorld([-0.82, 0.09, 0.34], [0.82, 0.09, 0.34]);
+      const raked = await sandSnapshot();
+      check('Rake stroke changes heightfield values', raked.checksum !== initial.checksum && raked.undo === initial.undo + 1, `checksum ${initial.checksum} -> ${raked.checksum}`);
+      check('Rake stamp creates real grooves and raised ridges', raked.min < -0.002 && raked.max > 0.0003, `min ${(raked.min * 1000).toFixed(2)} mm, max ${(raked.max * 1000).toFixed(2)} mm`);
+
+      await page.keyboard.press('Control+z');
+      await page.waitForTimeout(160);
+      const undone = await sandSnapshot();
+      check('Undo (Ctrl+Z) restores the exact pre-stroke heightfield', undone.serial === initial.serial && undone.checksum === initial.checksum, `checksum ${undone.checksum}`);
+      check('Undo pushes the stroke onto the redo stack', undone.redo === 1 && undone.undo === initial.undo);
+
+      await page.keyboard.press('Control+Shift+z');
+      await page.waitForTimeout(160);
+      const redone = await sandSnapshot();
+      check('Redo (Ctrl+Shift+Z) restores the raked heightfield', redone.serial === raked.serial, `checksum ${redone.checksum}`);
+
+      // Smoothing rake levels what the wooden rake carved.
+      await page.keyboard.press('3');
+      await page.waitForTimeout(80);
+      const toolAfterKey = await page.evaluate(() => window.__zen.getTool());
+      check('Hotkey 3 selects the smoothing rake', toolAfterKey === 'smooth', toolAfterKey);
+      await dragWorld([-0.88, 0.09, 0.3], [0.88, 0.09, 0.3], 40);
+      const smoothed = await sandSnapshot();
+      const carvedSignal = raked.checksum - initial.checksum;
+      const remainingSignal = smoothed.checksum - initial.checksum;
+      check(
+        'Smoothing rake levels the raked area towards flat',
+        remainingSignal < carvedSignal * 0.35 && smoothed.undo === raked.undo + 1,
+        `excess relief ${carvedSignal} -> ${remainingSignal} (${Math.round((remainingSignal / carvedSignal) * 100)}% left)`,
+      );
+
+      // Undo depth: at least 20 steps must be available. Stamp 21 small dabs programmatically, then undo all 21.
+      await page.evaluate(() => {
+        const s = window.__zen.sand;
+        for (let i = 0; i < 21; i++) {
+          s.applyBrush(-0.9 + i * 0.09, -0.55, { radius: 0.05, depth: 0.004, tines: 1, angle: 0.4, mode: 'groove' });
+        }
+      });
+      const beforeDeepUndo = await page.evaluate(() => window.__zen.sand.checksum());
+      const deepResult = await page.evaluate(() => {
+        const s = window.__zen.sand;
+        let undoneCount = 0;
+        for (let i = 0; i < 21; i++) if (s.undo()) undoneCount++;
+        return { undoneCount, checksum: s.checksum(), redo: s.redoDepth };
+      });
+      check('Undo history holds at least 20 steps (21 tested)', deepResult.undoneCount === 21 && deepResult.checksum !== beforeDeepUndo, `undid ${deepResult.undoneCount}, redo depth ${deepResult.redo}`);
+      // Put the history back to a clean slate, then carve a tuft so Reset has something to flatten.
+      await page.evaluate(() => {
+        const s = window.__zen.sand;
+        s.clearHistory();
+        s.reset();
+        s.clearHistory();
+      });
+      await page.waitForTimeout(120);
+      await dragWorld([-0.45, 0.09, 0.1], [0.45, 0.09, 0.1], 22);
+
+      // Reset Sand button carries its own confirm state (no modal), second click flattens the sand.
+      const carved = await sandSnapshot();
+      await page.click('#reset-sand-btn');
+      const confirming = await page.evaluate(() => {
+        const btn = document.getElementById('reset-sand-btn');
+        return { cls: btn?.classList.contains('confirming'), text: btn?.textContent?.trim() ?? '' };
+      });
+      const afterFirstClick = await sandSnapshot();
+      check('Reset Sand first click asks for confirmation inside the button', confirming.cls === true && /again/i.test(confirming.text) && afterFirstClick.serial === carved.serial, `"${confirming.text}"`);
+      await page.click('#reset-sand-btn');
+      await page.waitForTimeout(180);
+      const afterReset = await sandSnapshot();
+      const resetButtonText = await page.evaluate(() => document.getElementById('reset-sand-btn')?.textContent?.trim() ?? '');
+      check(
+        'Reset Sand second click returns to the flat, lightly textured default',
+        afterReset.serial === initial.serial && afterReset.checksum !== carved.checksum && resetButtonText === 'Reset Sand',
+        `checksum ${carved.checksum} -> ${afterReset.checksum}`,
+      );
+      check('Reset is undoable', afterReset.undo === carved.undo + 1);
+      await page.keyboard.press('1');
+    }
+
     // ── further phases get appended below as the app grows ──────────────
     await webgl.context.close();
   } finally {

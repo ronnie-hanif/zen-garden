@@ -37,7 +37,30 @@ _In progress — final summary will be written after Phase 6._
 
 ## Phase 1 — Sand heightfield + wooden rake + smoothing rake + undo
 
-_Pending._
+**Delivered**
+- `src/sand.ts`: `SandField` — real 256×256 heightfield over the 3.0×2.0 m sand bed (offsets from y = 0.09 m, evaluated range −60…+85 mm). Exports `BrushStamp`, `getHeight`, `applyBrush`, `undo`/`redo`, `reset`, `serialize`/`deserialize`, plus `beginStroke`/`endStroke` for grouping a drag into one undo step.
+  - Brush modes implemented: parallel tine grooves with raised shoulders, smoothing, raise, freehand line, pattern ring/wave/spiral/line/basin, all writing samples directly. Target-blend stamps overwrite prior relief inside their footprint so overlapping drag stamps do not stack unboundedly.
+  - History: 32 steps (requirement ≥ 20), grouped pointer strokes, redo stack, undoable reset, pre-change snapshot bug caught and fixed before gate (snapshots are now taken before samples are touched).
+  - Serialization: 0.02 mm quantization → zigzag delta varints → optional byte-RLE → base64 with format tag `ZG1:`; grid + format validated on load; corrupt input throws. Decoded samples land on the quantization grid so save→load→save is byte-identical and visually identical.
+- Sand rendering (wired in `main.ts`): dedicated 256×256-vertex buffer geometry displaced from `sandField.offsets`; procedural sand albedo/normal/roughness (tiled 9×6, ≈0.65 mm/texel) + computed vertex colours blending groove `#b8a67e`, base `#d9c9a3`, ridge highlight `#efe3c2` with curvature cavity shading; smooth vertex normals recomputed only when the heightfield version changes. Real receive-shadow surface; no decal layer.
+- `src/tools.ts`: `ToolId`, `TOOLS` (all 6 definitions with inline SVG icons; Phase 1 UI exposes the Wooden Rake and Smoothing Rake), `BrushSettings`, `createBrushStamp()`, `stampSpacingFor()`. Wooden rake: 4–12 tines scaled by Tool width, spacing 18–56 mm, moving drag orientation, depth 5 mm. Smoothing rake: 16 cm radius at 100% width, 0.62 blend per stamp, 3 cm stamp spacing.
+- HUD: left Tools panel with icons, hotkeys 1/3, tine-spacing and tool-width sliders with live outputs, Undo/Redo buttons with state, Reset Sand with in-button confirm (`Click again to reset`, 2.8 s auto-cancel, undoable). Pointer: left-drag rakes sand, right-drag orbits, middle-drag pans, wheel zooms; brush cursor ring follows the pointer; custom canvas cursors.
+- Undo via Ctrl+Z / Ctrl+Shift+Z (also Ctrl+Y), toast feedback on undo/redo/reset.
+
+**Decisions**
+- **D006 — Height offsets relative to sand surface.** `offsets[]` store metres relative to `TRAY.sandY`; `getHeight()` returns world Y (0.09 + offset). This keeps the serialized format independent of tray constants and makes target-based smoothing simple.
+- **D007 — Brush semantics.** `depth` is a positive magnitude for groove/line/raise/basin; for `smooth` it is the per-stamp blend strength. Parallel rake stamps leave sand outside their tine span untouched so the head only cuts where tines touch.
+- **D008 — Rake geometry.** Rake head radius is derived from tine count and spacing (`(halfSpan + 0.48·spacing)/0.82`) so 18–56 mm spacing and 65–150% tool width always produce a properly framed head.
+- **D009 — Smoothing strength tuned during gate.** First pass left 41% of relief over the raked area; increased blend to 0.62 and stamp spacing to 3 cm → test now leaves 12% on a single pass. Test path corrected to cover the whole raked band.
+
+**Gate**
+- `npm run build` — PASS.
+- `npm run selftest` — PASS, 22/22 checks. New: rake stroke changes heightfield (checksum 16.94M → 31.05M), groove/ridge extents (−7.0 mm / +1.5 mm), Ctrl+Z restores exact pre-stroke serialization, redo restores raked serialization, smoothing reduces excess relief by 88%, 21 undo steps verified, Reset Sand confirm + flatten + undoable.
+- Visual check (agent-browser, forced WebGL, 1440×900): flat sand texture reads well; horizontal wooden-rake stroke shows 7 crisp tined grooves with real depth shading and soft ridge highlights; HUD panels sit left/right and do not cover the tray centre.
+
+**Notes / follow-ups**
+- Headless WebGL FPS during an active rake stroke read ~44 FPS on the software GL rasteriser; real-GPU measurement and optimisation are deferred to Phase 6 (target 60, simplify if < 55).
+- Sand albedo shows a faint low-frequency tiling repeat at distance; revisit in Phase 5 realism loops.
 
 ## Phase 2 — Remaining 4 tools + pattern stamps + sand-under-object depression
 
