@@ -1010,3 +1010,27 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Production screenshots:** `screenshots/look-L3-noon-{top,low,closeup-rock,closeup-moss,closeup-sand}.png` (+ clean top/low). Close-up moss: cushion edge now shows lumpy relief + scattered fuzzy tufts around the boulder base and dark warm contact grounding; close-up rock: moss creep clumps use improved clump texture; Top-Down: moss patches read textured/lumpy with visible fringe and contact shading instead of flat green cut-outs; Low Angle: moss under rocks has volume and soft ground shadow. No spec regression.
 - **Metrics:** look harness `topFps=100.2`, `lowFps=99.9` (baseline 100/100 -> **~0 FPS cost**); build PASS (JS 729.12 kB); selftest **114/114**; moss audit `moss-patch: w0.400 top0.012; moss-twin: w0.400 top0.012` (within 0.40 m / <=0.015 m spec; Idle 100 FPS / raking 100 FPS; zero console errors).
 - **Verdict:** PASS.
+
+### L4 - TARGET (written before checks/code)
+- **Loop:** L4 (Half-1 checkpoint scoring under Noon, six lines).
+- **One check:** capture production-build Look Pass shots under Noon (`look-L4-noon-*`: 0.3 m close-ups + hero Top-Down clean + Low Angle clean), score six lines honestly vs Frame 1 and baseline, verify FPS/selftest gate; no code change unless a regression appears.
+- **Measurable check:** build PASS; selftest **114/114**; look harness 11/11 hero, zero errors, top/low FPS >= 55; checkpoint table logged (target: moving toward Noon gate >= 4.5, Stone PBR >= 4.5 at L8).
+
+### L4 - Half-1 CHECKPOINT (Noon six-line scoring) - PASS
+- **TARGET:** production-build Look Pass shots under Noon (`look-L4-noon-*`: 3 close-ups + hero Top-Down clean + Low Angle clean); six-line scoring vs Frame 1; no code change.
+- **Production screenshots:** `screenshots/look-L4-noon-{top,low,top-clean,low-clean,closeup-rock,closeup-moss,closeup-sand}.png` via `ZEN_LOOP=L4 ZEN_LIGHTING=noon node scripts/look-shots.mjs`; 11/11 hero objects, zero console errors. Top-Down clean: smooth dark cracked boulder with moss creep clumps, lumpy tufted moss patches with contact grounding, crisp rake/ring medallions, basin/lantern stone detail. Low Angle clean: rough dark boulders with moss clumps + moss contacts, softer cracked stone lantern/basin, pale sage silhouettes still low-poly (queued L7), pine branch still framed high (queued L6). Close-up rock/moss: smooth rounded boulder with dark PBR cracks/mineral flecks, 3D moss mats, lumpy moss patch with fuzz tufts and warm contact shadow.
+- **FPS:** look harness top 100.2 / low 100.0; selftest Idle 100 FPS / raking 100 FPS; build PASS; selftest **114/114**.
+
+| Line (1-5) | Noon Top-Down | Noon Low Angle |
+| --- | ---: | ---: |
+| Sand grain | 4.5 | 4.0 |
+| Groove depth | 4.5 | 4.5 |
+| Stone PBR | 4.5 | 4.5 |
+| Shadow softness | 4.0 | 4.0 |
+| Overall mood | 4.5 | 4.2 |
+| Ethereal mood | 4.2 | 4.0 |
+| **Average** | **4.37** | **4.20** |
+
+- **Checkpoint average: 4.28 / 5** (Top 4.37, Low 4.20), up from 4.20 M30 baseline; Stone PBR improved 4.0 -> **4.5** on both views (first checkpoint meeting the Stone target, pending L8 confirmation). Still below 4.5 gate: Low Angle sand grain/matte, shadow softness, ethereal haze, overall mood need L5-L7. Honest: stones still stylised procedural, moss fuzz reads as small clumps at close range, distant hills still low-poly; no 5s claimed.
+- **Block/half delegation requirement:** L1-L4 half has **D9** (@strata-coder L1 rock geometry writer, verified yes) + **D10** (@strata-reviewer stone/moss audit, verified yes) logged from one parallel block; 2 logged tasks, gates only after idle. 4/8 Look loops passed.
+- **Verdict:** PASS.
