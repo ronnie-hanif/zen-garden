@@ -508,3 +508,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** computed-style audit across every element and color/background/border property -> `redCount: 0`; `resetLabel="Click again to reset"` (confirm state inside the button, no modal); `deleteLabel="Delete Object"`; inspector visible; `startFps=94.5`, `idleFps=94.3`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.6 FPS, raking 95.5 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M7 - PASS: Undo / redo restores heightfield exactly, depth >= 20 steps
+- **TARGET (before code):** verify a real pointer rake stroke changes the sand, undo restores the prior height, redo restores the stroke, and history depth is at least 20 strokes; fix only if off.
+- **Screenshot:** `screenshots/m7-undo-redone.png` (Top-Down crop after redo) - 24 distinct rake stamps (3 rows x 8) with clean tines and intact grain.
+- **Metrics:** pointer drag stroke relief **9.12 mm**; `undo()` -> **1.74 mm** (flat base texture roughness); `redo()` -> **9.12 mm** (identical); checksum after stroke `35868376`; 24 separate strokes -> 24 undos return to flat (1.74 mm) -> 24 redos restore peak relief **8.14 mm**. Requirement >= 20 steps exceeded. `startFps=96.0`, `idleFps=95.4`.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.5 FPS, raking 95.8 FPS). No code change needed.
+- **Verdict:** PASS.
