@@ -508,6 +508,22 @@ if (SHOT === 'low-world' || SHOT === 'branch') {
   await setLighting('noon');
 }
 
+if (SHOT === 'ground') {
+  await hero();
+  for (const preset of ['noon', 'morning']) {
+    await setLighting(preset);
+    await page.click('#camera-views button[data-view="low"]');
+    await page.waitForTimeout(1250);
+    out[`ground_${preset}`] = await page.evaluate(() => {
+      const z = window.__zen;
+      const ground = z.scene.getObjectByName('ground');
+      return { groundPresent: !!ground, atm: { groundMap: z.getAtmosphere().groundMap, fog: z.getAtmosphere().fog } };
+    });
+    await clean(() => snap(`ground-${preset}-low`));
+  }
+  await setLighting('noon');
+}
+
 if (SHOT === 'fog') {
   await hero();
   for (const preset of ['morning', 'noon', 'moonlit']) {

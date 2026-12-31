@@ -584,3 +584,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** `startFps=93.9`, `idleFps=95.1`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.6 FPS, raking 95.7 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M16 - PASS: Tray sits on a ground plane that dissolves to the horizon
+- **TARGET (before code):** verify the surrounding ground plane carries the radial clearing texture and fades into the horizon under Low Angle (no floating tray, no hard plane edge); fix only if the ground ends abruptly or the tray floats.
+- **Screenshots:** `screenshots/m16-ground-noon-low.png`, `screenshots/m16-ground-morning-low.png` (Low Angle, HUD hidden; sheet `m16-sheet.png`) - the tray sits on a warm-mauve ground plane with a soft clearing halo around the tray; ground colour blends into the pale horizon band beneath the silhouette hills; no plane edge or void visible. Morning variant shows pink blossom branch and petals.
+- **Metrics:** `groundPresent=true`, `groundMap=true` (cached radial clearing texture), `fog=true` for both Noon and Morning; `startFps=95.2`, `idleFps=95.0`, zero console errors (added `ground` case to `scripts/loop-shot.mjs`).
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.2 FPS, raking 95.2 FPS). No code change needed.
+- **Verdict:** PASS.
