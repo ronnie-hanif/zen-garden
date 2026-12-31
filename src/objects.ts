@@ -175,7 +175,7 @@ function getMaterials(): Materials {
       map: createContactShadowTexture(),
       transparent: true,
       depthWrite: false,
-      opacity: 0.9,
+      opacity: 1.0,
       toneMapped: true,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -916,15 +916,28 @@ interface MossCushionSpec {
 }
 
 /**
- * Dense tiny fuzz tufts seated on every moss cushion: one InstancedMesh per patch.
- * Geometry bounds are inside the cushion X/Z span; vertical extent is capped so the
- * total moss thickness stays <= 0.015 m.
+ * Instanced 3D moss clumps forming the visible cushion: one InstancedMesh per patch,
+ * deformed SphereGeometry(1, 7, 5) = 48 verts / 70 tris per clump. Target totals:
+ * 300 clumps for moss-patch (252 main + 28 + 20 satellites) and 320 for moss-twin
+ * (80 per lobe); clumps are 8-18 mm wide and tops sit ~8-14 mm above the sand
+ * (hard selftest cap <= 15 mm), embedded in the thin lumpy base pad.
  */
-function addMossTufts(group: THREE.Group, mats: Materials, cushions: MossCushionSpec[]): void {
+function addMossClumps(group: THREE.Group, mats: Materials, cushions: MossCushionSpec[]): void {
   const total = cushions.reduce((n, c) => n + c.count, 0);
-  const geo = new THREE.SphereGeometry(1, 5, 3);
+  const geo = new THREE.SphereGeometry(1, 7, 5);
+  const gp = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < gp.count; i++) {
+    const x = gp.getX(i);
+    const y = gp.getY(i);
+    const z = gp.getZ(i);
+    const n = 1 + 0.14 * Math.sin(x * 3.9 + y * 3.1 + z * 2.6 + 1.7) + 0.07 * Math.sin(x * 7.7 - z * 6.3);
+    gp.setXYZ(i, x * n, y * n, z * n);
+  }
+  gp.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
   const inst = new THREE.InstancedMesh(geo, mats.rockMoss, total);
-  inst.name = 'moss-fuzz';
+  inst.name = 'moss-clumps';
   inst.castShadow = true;
   inst.receiveShadow = true;
   const dummy = new THREE.Object3D();
@@ -934,18 +947,20 @@ function addMossTufts(group: THREE.Group, mats: Materials, cushions: MossCushion
     const rng = mulberry32(c.seed);
     for (let k = 0; k < c.count; k++) {
       const a = rng() * TAU;
-      const rr = Math.sqrt(rng()) * c.radius * 0.68; // stays safely inside the ragged outline
+      const rr = Math.sqrt(rng()) * c.radius * 0.7; // safely inside the ragged outline
       const u = rr / c.radius;
       const dome = Math.pow(Math.max(0, 1 - u * u), 0.56);
       const baseY = 0.0005 + c.thickness * dome * 0.82;
-      const rT = 0.0026 + rng() * 0.003; // 5.2-11.2 mm wide tuft
-      const h = 0.0018 + rng() * 0.0016; // 1.8-3.4 mm half-height (top <= ~13.5 mm)
-      dummy.position.set(c.cx + Math.cos(a) * rr, baseY + h * 0.15, c.cz + Math.sin(a) * rr);
+      const rT = 0.004 + rng() * 0.005; // 8-18 mm wide clump
+      const h = 0.003 + rng() * 0.003; // 6-12 mm full height (3-6 mm radius)
+      // Center placed so bottom embeds in the pad and top lands ~8-14 mm above sand.
+      const cy = baseY * 0.7 + h * 0.62;
+      dummy.position.set(c.cx + Math.cos(a) * rr, cy, c.cz + Math.sin(a) * rr);
       dummy.rotation.set((rng() - 0.5) * 0.5, rng() * TAU, (rng() - 0.5) * 0.5);
-      dummy.scale.set(rT, h, rT);
+      dummy.scale.set(rT * (0.82 + rng() * 0.36), h, rT * (0.82 + rng() * 0.36));
       dummy.updateMatrix();
       inst.setMatrixAt(idx, dummy.matrix);
-      tint.setRGB(0.86 + 0.1 * rng(), 0.9 + 0.1 * rng(), 0.8 + 0.1 * rng());
+      tint.setRGB(0.8 + 0.16 * rng(), 0.86 + 0.14 * rng(), 0.74 + 0.12 * rng());
       inst.setColorAt(idx, tint);
       idx++;
     }
@@ -971,38 +986,38 @@ function createMoss(variant: 'single' | 'twin'): THREE.Group {
   group.add(contact);
 
   if (variant === 'single') {
-    const patch = mesh(buildMossGeometry(11, 0.2, 0.0092), mats.moss, 'moss-cushion');
+    const patch = mesh(buildMossGeometry(11, 0.2, 0.0052), mats.moss, 'moss-cushion');
     group.add(patch);
     // Two tiny satellite cushions enrich the irregular silhouette (still inside the 0.4 m span).
     for (const [x, z, r] of [
       [-0.15, 0.11, 0.036],
       [0.14, -0.12, 0.03],
     ] as const) {
-      const sat = mesh(buildMossGeometry(19 + r * 100, r, 0.0055, x * 5), mats.moss, 'moss-satellite');
+      const sat = mesh(buildMossGeometry(19 + r * 100, r, 0.0032, x * 5), mats.moss, 'moss-satellite');
       sat.position.set(x, 0, z);
       group.add(sat);
     }
-    addMossTufts(group, mats, [
-      { cx: 0, cz: 0, radius: 0.2, thickness: 0.0092, count: 420, seed: 111 },
-      { cx: -0.15, cz: 0.11, radius: 0.036, thickness: 0.0055, count: 46, seed: 112 },
-      { cx: 0.14, cz: -0.12, radius: 0.03, thickness: 0.0055, count: 36, seed: 113 },
+    addMossClumps(group, mats, [
+      { cx: 0, cz: 0, radius: 0.2, thickness: 0.0052, count: 252, seed: 111 },
+      { cx: -0.15, cz: 0.11, radius: 0.036, thickness: 0.0032, count: 28, seed: 112 },
+      { cx: 0.14, cz: -0.12, radius: 0.03, thickness: 0.0032, count: 20, seed: 113 },
     ]);
   } else {
     // Four overlapping cushions forming an irregular clover that spans exactly 0.40 m in X and Z.
     const lobes: [number, number, number, number, number][] = [
-      [-0.066, 0, 0.134, 0.0086, 0.4],
-      [0.066, 0, 0.134, 0.009, 2.1],
-      [0, 0.072, 0.128, 0.0082, 4.6],
-      [0, -0.072, 0.128, 0.0086, 6.2],
+      [-0.066, 0, 0.134, 0.0046, 0.4],
+      [0.066, 0, 0.134, 0.005, 2.1],
+      [0, 0.072, 0.128, 0.0044, 4.6],
+      [0, -0.072, 0.128, 0.0046, 6.2],
     ];
     const cushionSpecs: MossCushionSpec[] = [];
     for (const [x, z, r, thickness, phase] of lobes) {
       const lobe = mesh(buildMossGeometry(23 + r * 100 + phase * 10, r, thickness, phase), mats.moss, 'moss-lobe');
       lobe.position.set(x, 0, z);
       group.add(lobe);
-      cushionSpecs.push({ cx: x, cz: z, radius: r, thickness, count: 145, seed: 210 + Math.round(phase * 23) });
+      cushionSpecs.push({ cx: x, cz: z, radius: r, thickness, count: 80, seed: 210 + Math.round(phase * 23) });
     }
-    addMossTufts(group, mats, cushionSpecs);
+    addMossClumps(group, mats, cushionSpecs);
   }
   return finalizeGroup(group);
 }

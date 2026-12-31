@@ -1141,3 +1141,27 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** after rock close-up shows distinct rounded 3D moss clumps standing proud of the dark cracked rock in 3-5 clusters (instead of the previous flatter/pasted layer), with visible side shading and contact on the rock; moss close-up shows clustered clumps along top/right/side rim of the flat boulder. Clumps read as chunky 3D moss, not texture-only.
 - **FPS cost:** before look harness 93.5 top / 92.2 low; after **94.4 top / 93.7 low** (**+0.9/+1.5 FPS, 0 cost** - fewer tris/clump 108 vs 234); selftest Idle 94.8 FPS / raking 94.7 FPS; build PASS (JS 737.09 kB); selftest **114/114**; zero errors.
 - **Verdict:** PASS (targets + before/after proof embedded).
+
+### L3b - TARGET (written before code; geometry targets for instanced 3D moss clumps)
+- **Loop:** L3b (moss cushion volume + contact shadow; moss as instanced 3D clumps, not texture-only).
+- **Baseline before code:** production shots `screenshots/look-L3b-before-noon-*` from L2b build (11/11 hero, zero errors, topFps 94.2 / lowFps 93.4). Current `moss-patch` uses a 9.2 mm lumpy base + 420 tiny fuzz spheres (5-11 mm wide, 1.8-3.4 mm half-height); `moss-twin` 145 tiny tufts per lobe; reviewer flagged moss as flat pasted shapes with no height/contact shadow.
+- **Measurable targets (after code must meet these exact numbers):**
+  1. **Instanced 3D clumps:** `moss-patch` = **300 clumps** (252 main + 28 + 20 satellite) and `moss-twin` = **320 clumps** (80 per lobe); one InstancedMesh per patch, smooth deformed **SphereGeometry(1, 7, 5) = 48 vertices / 70 triangles** per clump.
+  2. Clump size/height on scale 1.0: tangential radius **4-9 mm** (8-18 mm diameter), vertical radius **3-6 mm** (full height 6-12 mm); clump centers placed on a thin **<= 6 mm** lumpy base pad (`thickness 5.2 mm` single / `4-5 mm` twin, max base <= ~5.8 mm) so clump tops sit **8-14 mm above sand** (hard cap mean selftest <=15 mm), bottoms embedded in the pad; clumps cover the patch interior at radius <= 0.70 × cushion radius with random spin/tilt and sage colour variation.
+  3. Keep 0.400 m diameter, <=0.015 m total thickness, ragged alpha fringe base, warm-dark contact shadow plane 0.396 m (opacity 0.9 -> 1.0) grounding the cushion; moss palette #5f7a45 -> #74905a; no exports/mechanics changes.
+- **Visual proof:** embed same-camera before/after pair `look-L3b-before-noon-closeup-moss.png` vs `look-L3b-after-noon-closeup-moss.png` (and rock/top view) in LOOP.md.
+- **Gate:** build PASS; selftest **114/114** (moss audit w 0.400 top <=0.015); FPS >= 55 (cost <= 10 FPS); zero errors; commit `L3b: ...`.
+
+### L3b - PASS: Instanced 3D moss clumps (300/320 per patch, tops 8-14 mm) + contact shadow
+- **Geometry targets met:** `moss-patch` = **300 instanced clumps** (252 main + 28 + 20 satellite); `moss-twin` = **320 clumps** (80/lobe); one InstancedMesh per patch of deformed `SphereGeometry(1, 7, 5)` = **48 verts / 70 tris**; clumps 8-18 mm wide, full height 6-12 mm (vertical radius 3-6 mm); thin base pad reduced to 5.2 mm single / 4.4-5.0 mm twin (<=~5.8 mm); clump center offset tuned so tops sit ~8-14 mm above sand (selftest audit top **0.014 m**, w **0.400 m**); clumps within 0.70 × cushion radius, random spin/tilt, sage colour variation; warm-dark contact shadow plane 0.396 m boosted opacity 0.9 -> 1.0. Palette/materials unchanged (#5f7a45->#74905a).
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![L3b before close-up moss](screenshots/look-L3b-before-noon-closeup-moss.png)
+![L3b after close-up moss](screenshots/look-L3b-after-noon-closeup-moss.png)
+
+![L3b before close-up rock](screenshots/look-L3b-before-noon-closeup-rock.png)
+![L3b after close-up rock](screenshots/look-L3b-after-noon-closeup-rock.png)
+
+- **Visual change:** after moss close-up replaces the small flat tuft beads with clearly raised 3D moss clumps clustered over the cushion and around the boulder base, with visible side shading/height and stronger grounding contact shadow; patch reads as volumetric 3D clumps instead of flat green disc. Spec bounds preserved.
+- **FPS cost:** before look harness 94.2 top / 93.4 low; after **93.6 top / 93.7 low** (-0.6 top / +0.3 low FPS -> ~0 cost, within budget); selftest Idle 94.8 FPS / raking 95.1 FPS; build PASS (JS 737.39 kB); selftest **114/114** (moss-patch w0.400 top0.014; moss-twin w0.400 top0.014); zero errors.
+- **Verdict:** PASS (targets + before/after proof embedded). Reset Half-1 (L1b-L3b): 3/3 PASS; reset half-1 pair D13/D14 logged (2 tasks, same parallel block, disjoint scopes, verified yes).
