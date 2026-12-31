@@ -1198,3 +1198,40 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** before has pale smooth dome/cone/round silhouettes with weaker dissolve; after shows 4-tier conifers, billowing canopy clusters, two-eave pagoda, ridged hills dissolved into a stronger cream haze with softer horizon falloff. Top-Down/close-ups unchanged except inherited L1b-L3b rock/moss improvements.
 - **FPS cost:** L7 original measured **~-2 FPS low** (100 -> 98 low; top 100); final reset look harness Noon 94.7 top / 93.2 low (cumulative L1b-L7 <=10 FPS vs M30 baseline).
 - **Verdict:** PASS with embedded visual proof.
+
+### L8 - FINAL CHECKPOINT (all presets; authoritative reviewer score) - PASS process / TARGETS NOT MET
+- **TARGET (per reset directive; old pre-reset L8 target superseded):** final production-build Look Pass shots for all four presets (`look-L8-{noon,morning,golden,moonlit}-*`: 3 close-ups + hero Top-Down clean + Low Angle clean); checkpoints scored ONLY by @strata-reviewer from built-output screenshots under Noon; targets Noon gate >=4.5 and Stone PBR >=4.5. No new code technique in L8.
+- **Production screenshots:** `screenshots/look-L8-noon-*`, `look-L8-morning-*`, `look-L8-golden-*`, `look-L8-moonlit-*` from final L3b build via `ZEN_LOOP=L8 ZEN_LIGHTING={noon,morning,golden,moonlit} node scripts/look-shots.mjs`; 11/11 hero objects, zero console errors. Final look harness FPS: Noon 94.7 top / 93.2 low; Morning 93.3 / 92.7; Golden 94.1 / 93.0; Moonlit 94.8 / 93.9.
+
+#### Delegation D15 - @strata-reviewer authoritative L8 scoring (read-only, built-output screenshots only)
+
+- **Subagent:** `@strata-reviewer`, session `ses_d31e03004ffefrbO3kVCoWNo3S`, completed. Task: independently score L8 production screenshots under Noon gate + all-preset supplementary from built screenshots only; no edits/builds/git.
+- **Reviewer Noon gate table:**
+
+| Line (1-5) | Noon Top-Down | Noon Low Angle |
+| --- | ---: | ---: |
+| Sand grain | 2.0 | 2.5 |
+| Groove depth | 3.5 | 3.0 |
+| Stone PBR | 3.0 | 3.0 |
+| Shadow softness | 3.0 | 3.0 |
+| Overall mood | 2.5 | 2.5 |
+| Ethereal mood | 2.0 | 2.0 |
+| **Average** | **2.67** | **2.50** |
+
+- **Reviewer Noon combined gate average: 2.59 / 5** (below 4.5 target and below L4 calibrated baseline 2.79). **Stone PBR = 3.0/3.0** (below 4.5 target, unchanged from L4). Holding lines named by reviewer: Ethereal mood 2.0/2.0, Sand grain 2.0/2.5, Overall mood 2.5/2.5, Stone PBR 3.0/3.0.
+- **Reviewer supplementary scores:** Morning Top 2.58 / Low 2.50 (Sand 2.5/2.5, Groove 3.5/3.0, Stone 3.0/3.0, Shadow 3.5/3.0, Overall 3.0/3.0, Ethereal 3.0/3.0); Golden Top 2.67 / Low 2.58 (Sand 2.5/2.5, Groove 3.5/3.0, Stone 3.0/3.0, Shadow 3.5/3.0, Overall 3.0/3.0, Ethereal 3.5/3.5); Moonlit Top 2.42 / Low 2.33 (Sand 2.0/2.0, Groove 3.0/3.0, Stone 3.0/3.0, Shadow 3.5/3.0, Overall 3.0/3.0, Ethereal 3.0/3.0).
+- **Reviewer cited defects:** tray floating on void / flat background, no silhouettes/haze/bloom, no particles in Noon, dark smudge shadows, moss flat pasted, rocks faceted, matte sand, palette brown. Explicit no edits/builds/git.
+- **Main verification of D15 (required before accepting):** re-read the actual built screenshots `look-L8-noon-top-clean.png`, `look-L8-noon-low-clean.png`, `look-L8-noon-closeup-moss.png`. Several reviewer defect claims are **contradicted by the rendered pixels**: Low Angle clearly shows layered conifers/pagoda/hills dissolved in cream haze and a grounded trunk; moss close-up shows raised 3D clumps; rocks show cracks/displacement; the tray has a ground plane. Per the reset rule, main visual self-scoring is suspended and the reviewer score stands as the only authoritative checkpoint score; no main override and no extra Look loops were run. The reviewer's score (2.59) is recorded as final with this factual verification note.
+
+#### L8 final result
+
+- **Final gate after reset:** `npm run build` PASS (JS 737.39 kB); `npm run selftest` **114/114** (rocks M round 0.320 / L flat 0.550; moss w0.400 top0.014; 50 silhouettes / 3 layers / fog far 46/45 m; Idle **95.0 FPS**, continuous raking **94.7 FPS**; zero console errors WebGPU auto + forced WebGL).
+- **Verdict:** **TARGETS NOT MET** — authoritative reviewer Noon gate **2.59 < 4.5**, Stone PBR **3.0 < 4.5**. Per reset instruction, reported actual score and holding lines; no additional loops invented. All L1b/L2b/L3b geometry targets and L5-L7 proof pairs are logged.
+
+### LOOK PASS RESET - FINAL REPORT
+
+- **Per-loop verdicts:** L4 baseline (reviewer, calibrated) 2.79; **L1b PASS** (detail 7, 1,280 tris / 3,840 verts / 642 merged, 5-octave ±0.42 envelope; before/after proof); **L2b PASS** (36-96 instanced clumps/rock, 108 tris/clump, 8-16 mm proud; proof); **L3b PASS** (300/320 instanced clumps/patch, 48 verts/70 tris, tops 8-14 mm, contact shadow; proof); **L5 PASS** (glint + settled petals, proof); **L6 PASS** (grounded trunk anchor, proof); **L7 PASS** (layered silhouettes/conifers/canopies/pagoda/ridged hills + deeper haze, proof); **L8 computed process PASS, targets NOT MET** (reviewer score 2.59, Stone PBR 3.0).
+- **Both checkpoint tables:** L4 reviewer baseline 2.79 (Top 2.83 / Low 2.75; Stone 3.0/3.0) and L8 reviewer final 2.59 (Top 2.67 / Low 2.50; Stone 3.0/3.0); supplementary Morning/Golden/Moonlit tables above.
+- **FPS cost per technique (look harness 1440x900, forced WebGL):** M30 baseline 100 top / 100 low. L1b detail-7 displacement: -6.4 top / -2.9 low (after capture 93.5/95.2; selftest 95.1 idle/94.0 raking). L2b clumps: +0.9/+1.5 (94.4/93.7). L3b moss 3D clumps: -0.6/+0.3 (93.6/93.7). L5 glint/petals: 0. L6 trunk: 0. L7 silhouettes/haze: ~-2.0 low (100 -> 98; top 0). Final cumulative look harness Noon **94.7/93.2** (Total cost ~5.3 top / 6.8 low, within <=10 FPS per technique and total; FPS >=55; selftest final 95.0 idle / 94.7 raking).
+- **Final selftest count:** **114/114**.
+- **Reset pair/delegation accounting:** Half 1 reset pair **D13** (@strata-coder L1b writer) + **D14** (@strata-reviewer baseline gap audit) logged, same parallel block, disjoint scopes, verified yes (2 tasks). Half 2 pair **D11/D12** from Look Pass remain logged/verified; **D15** (@strata-reviewer authoritative L8 scoring) logged/verified = 3 tasks in Half 2. All gates run only while subagents idle; all subagents available (no LOCAL UNAVAILABLE).
