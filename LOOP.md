@@ -529,3 +529,23 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** Top-Down cam `[0,4.98,0.24]` target `[0,0.09,0.02]` 95.9 FPS; Low Angle cam `[2.55,1.02,2.95]` target `[0,0.12,0]` 94.4 FPS; Reset cam `[0,3.54,4.24]` target `[0,0.08,0.02]` 95.6 FPS; `startFps=95.6`, `idleFps=94.7`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.2 FPS, raking 95.1 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M10 - Block A CHECKPOINT (Loop 5 scoring, Noon gate) - PASS
+- **TARGET:** Block A regression checkpoint: full hero-garden screenshots (Top-Down, Low Angle, 0.32 m close-up) under Noon; six-line realism rubric scored 1-5; FPS gate; no code change.
+- **Screenshots:** `screenshots/m10-{top,low,top-clean,low-clean,closeup}.png` captured by `scripts/realism-shots.mjs` (`ZEN_LOOP=m10 ZEN_LIGHTING=noon`); hero garden 11/11 placed; zero console errors. Contact sheets `m10-sheet.png`, `m10-clean-sheet.png`, `m10-low-big.png`, `m10-top-big.png`.
+- **FPS:** Top-Down 95.4, Low Angle 95.8; selftest Idle 95.0, raking 95.1.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113**.
+
+| Line | Noon Top-Down | Noon Low Angle |
+| --- | --- | --- |
+| Sand grain | 4.5 | 4.0 |
+| Groove depth | 4.5 | 4.5 |
+| Stone PBR | 4.0 | 4.0 |
+| Shadow softness | 4.0 | 4.0 |
+| Overall mood | 4.5 | 4.2 |
+| Ethereal mood (haze, bloom restraint, particle drift, palette softness) | 4.2 | 4.0 |
+| **Average** | **4.28** | **4.12** |
+
+- **Checkpoint average: 4.2 / 5** (Top-Down 4.28, Low Angle 4.12) -> checkpoint gate (>= 4.0) met. Honest caveats: stones stay procedural-stylised (4.0); Low Angle background hills/conifers read as soft pale low-poly shapes (ethereal 4.0); no 5s claimed.
+- Note: the un-suffixed `m10-top.png` / `m10-low.png` show the HUD in Build Mode (hero harness leaves the app in build mode); scoring uses the `-clean` captures.
+- **Verdict:** PASS. Block A: 10/10 loops passed. Ran Loops: 10 attempted / 10 passed.
