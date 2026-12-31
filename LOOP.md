@@ -836,3 +836,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=94.3`, `idleFps=94.6`, `errors=[]`; particles `mode=dust`, `count=150`, `paused=false`, `maxFallSpeed=0.055`, `opacity=0.42`; sample over 0.7 s: `a=[1.799,2.049,0.148]` -> `b=[1.784,2.049,0.120]`, vertical speed 0.0008 m/s / total 0.044 m/s (far below 0.24 m/s cap).
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 94.9 FPS, raking 95.4 FPS; zero console errors).
 - **Verdict:** PASS. No additional code change needed.
+
+### M23 - TARGET (written before checks/code)
+- **Loop:** M23 (Block C: dusk fireflies).
+- **One check:** verify Moonlit switches the particle system to pale warm fireflies hovering slowly above the sand near the lantern (mode `fireflies`, additive glow, slow opacity breathing, speed cap <= 0.24 m/s); fix only if wrong character, too fast/bright, or errors.
+- **Measurable check:** loop-shot `particles-fireflies` (`m23-particles-fireflies.png`) shows fireflies in Moonlit Low Angle; JSON reports mode `fireflies`, count, opacity, maxFallSpeed, a/b drift; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M23 - PASS: Dusk fireflies hover under Moonlit
+- **Screenshot:** `screenshots/m23-particles-fireflies.png` (Moonlit, Low Angle, hero garden, HUD hidden) - warm pale fireflies float around the tray, lantern glow and dark slate haze; additive soft points, no harsh flashing; cool blue sand with soft shadows.
+- **Metrics (loop-shot JSON):** `startFps=94.5`, `idleFps=94.6`, `errors=[]`; particles `mode=fireflies`, `count=150`, `paused=false`, `maxFallSpeed=0.095`, `opacity=0.85`; sample over 0.7 s: `a=[1.770,0.387,0.088]` -> `b=[1.742,0.406,0.047]`, vertical speed 0.027 m/s / total 0.076 m/s (<= 0.24 m/s cap).
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 95.3 FPS, raking 95.1 FPS; zero console errors).
+- **Verdict:** PASS. No additional code change needed.
