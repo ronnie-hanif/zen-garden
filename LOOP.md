@@ -520,5 +520,12 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **TARGET (before code):** verify keys 1-6 select the six tools in order and the Tine spacing slider (18-56 mm) changes the produced rake stamp + label; fix only if off.
 - **Screenshot:** `screenshots/m8-hotkeys-panel.png` - left rake panel with hotkey badges 1-6, tool descriptions, Tine spacing 56 mm, Tool width 100%, Undo/Redo dimmed on flat sand, Reset Sand.
 - **Metrics:** keyboard presses 1..6 -> `["rake","round-rake","smooth","stick","mound","pattern"]`; spacing 18 -> `{spacing:0.018, radius:0.0764, tines:7}` label "18 mm"; spacing 56 -> `{spacing:0.056, radius:0.2377, tines:7}` label "56 mm". `startFps=95.6`, `idleFps=94.9`, zero console errors.
-- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.6 FPS). No code change needed.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 96.6 FPS). No code change needed.
+- **Verdict:** PASS.
+
+### M9 - PASS: Camera view presets Top-Down / Low Angle / Reset View
+- **TARGET (before code):** verify the three camera view buttons land on distinct, useful framings with the tray fully in view and FPS >= 55; fix only if a preset is off.
+- **Screenshots:** `screenshots/m9-view-{top,low,reset}.png` (hero garden, Noon, HUD hidden; sheet `m9-sheet.png`) - Top-Down shows the whole tray with rake patterns, rocks, pine, lantern, basin, bridge and stepping stones; Low Angle frames the tray from near sand level with backdrop silhouettes and the overhanging branch in the top-right corner; Reset View is the three-quarter hero view.
+- **Metrics:** Top-Down cam `[0,4.98,0.24]` target `[0,0.09,0.02]` 95.9 FPS; Low Angle cam `[2.55,1.02,2.95]` target `[0,0.12,0]` 94.4 FPS; Reset cam `[0,3.54,4.24]` target `[0,0.08,0.02]` 95.6 FPS; `startFps=95.6`, `idleFps=94.7`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.2 FPS, raking 95.1 FPS). No code change needed.
 - **Verdict:** PASS.
