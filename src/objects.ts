@@ -650,9 +650,10 @@ const SHAPE_ICON: Record<RockShape, string> = {
 };
 
 /**
- * 3D moss clumps creeping over a rock's upper faces: small smooth, irregular cushion
- * blobs seated on vertices whose vertex-colour mask is mossy, aligned to the rock normal.
- * Procedural only; sizes scale with the rock (clumps ~1-6 cm across, ~4-18 mm proud).
+ * 3D moss clumps creeping over a rock's upper faces: 36-96 rounded clumps per rock
+ * (`round(36 + moss * 64)`), grouped into 3-5 cluster patches on the greenest upper faces.
+ * Uses one InstancedMesh per rock of deformed SphereGeometry(1, 9, 6) (70 verts / 108 tris);
+ * on the 0.55 m boulder clumps are 1.8-4.2 cm wide and stand 8-16 mm proud of the surface.
  */
 function buildRockMossCreep(
   rockGeo: THREE.BufferGeometry,
@@ -679,34 +680,39 @@ function buildRockMossCreep(
   }
   if (candidates.length < 4) return null;
   candidates.sort((a, b) => b.green - a.green);
-  const pool = candidates.slice(0, Math.max(4, Math.floor(candidates.length * 0.55)));
-  // Dense, overlapping flat cushions cluster into continuous fuzzy moss mats on the
-  // greenest upper patches rather than isolated round blobs.
-  const target = Math.min(88, Math.max(14, Math.round(18 + look.moss * 72)));
-  const minSpacing = size * 0.018;
-  const chosen: typeof candidates = [];
-  for (let attempts = 0; attempts < 900 && chosen.length < target; attempts++) {
+  const pool = candidates.slice(0, Math.max(4, Math.floor(candidates.length * 0.62)));
+  const target = Math.round(36 + look.moss * 64); // 53 (moss .26) .. 95 (moss .92)
+  const clusterCount = 3 + Math.floor(rng() * 3); // 3-5 patches
+  const seeds: typeof candidates = [];
+  for (let attempts = 0; attempts < 300 && seeds.length < clusterCount; attempts++) {
     const c = pool[Math.floor(rng() * pool.length)];
-    if (chosen.some((o) => Math.hypot(o.x - c.x, o.y - c.y, o.z - c.z) < minSpacing)) continue;
-    chosen.push(c);
+    const minDist = size * 0.16;
+    if (seeds.length && seeds.every((s) => Math.hypot(s.x - c.x, s.y - c.y, s.z - c.z) < minDist)) {
+      if (attempts < 240) continue;
+    }
+    seeds.push(c);
   }
-  if (!chosen.length) return null;
+  if (!seeds.length) seeds.push(pool[0]);
+  const clusters = seeds.map((seed) => {
+    const near = pool.filter((c) => Math.hypot(c.x - seed.x, c.y - seed.y, c.z - seed.z) <= size * 0.22);
+    return near.length >= 3 ? near : pool;
+  });
 
-  // Soft irregular cushion: smooth indexed UV sphere with gentle radial noise.
-  const geo = new THREE.SphereGeometry(1, 13, 9);
+  // Rounded 3D clump geometry: indexed UV sphere (9x6 -> 70 verts / 108 tris) with gentle radial noise.
+  const geo = new THREE.SphereGeometry(1, 9, 6);
   const p = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i);
     const y = p.getY(i);
     const z = p.getZ(i);
-    const n = 1 + 0.2 * Math.sin(x * 4.1 + y * 3.3 + z * 2.7 + look.seed) + 0.1 * Math.sin(x * 8.3 - z * 7.1 + look.seed * 1.7);
+    const n = 1 + 0.17 * Math.sin(x * 4.1 + y * 3.3 + z * 2.7 + look.seed) + 0.09 * Math.sin(x * 8.3 - z * 7.1 + look.seed * 1.7);
     p.setXYZ(i, x * n, y * n, z * n);
   }
   p.needsUpdate = true;
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
 
-  const mesh = new THREE.InstancedMesh(geo, mat, chosen.length);
+  const mesh = new THREE.InstancedMesh(geo, mat, target);
   mesh.name = `rock-moss-${key}`;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -715,21 +721,36 @@ function buildRockMossCreep(
   const qAlign = new THREE.Quaternion();
   const qSpin = new THREE.Quaternion();
   const normal = new THREE.Vector3();
+  const tangentA = new THREE.Vector3();
+  const tangentB = new THREE.Vector3();
   const tint = new THREE.Color();
-  for (let i = 0; i < chosen.length; i++) {
-    const c = chosen[i];
+  for (let i = 0; i < target; i++) {
+    const cluster = clusters[i % clusters.length];
+    const c = cluster[Math.floor(rng() * cluster.length)];
     normal.set(c.nx, c.ny, c.nz).normalize();
-    // ~1.2-2.8 cm radius cushions on the 0.55 m boulder, thin enough to creep over the surface.
-    const rT = size * (0.022 + rng() * 0.03);
-    const thick = rT * (0.22 + rng() * 0.18);
-    dummy.position.set(c.x + normal.x * rT * 0.04, c.y + normal.y * rT * 0.04, c.z + normal.z * rT * 0.04);
+    // Tangential radius 1.8-4.2 cm on the 0.55 m boulder; normal radius 5-9 mm; offset
+    // 0.6-0.8 rN along the normal => clump top sits ~8-16 mm proud of the rock surface.
+    const rT = size * (0.016 + rng() * 0.022);
+    const rN = size * (0.009 + rng() * 0.007);
+    const offsetN = rN * (0.6 + rng() * 0.2);
+    tangentA.set(-normal.z, 0, normal.x);
+    if (tangentA.lengthSq() < 1e-6) tangentA.set(1, 0, 0);
+    tangentA.normalize();
+    tangentB.crossVectors(normal, tangentA).normalize();
+    const jx = (rng() - 0.5) * rT * 0.9;
+    const jz = (rng() - 0.5) * rT * 0.9;
+    dummy.position.set(
+      c.x + normal.x * offsetN + tangentA.x * jx + tangentB.x * jz,
+      c.y + normal.y * offsetN + tangentA.y * jx + tangentB.y * jz,
+      c.z + normal.z * offsetN + tangentA.z * jx + tangentB.z * jz,
+    );
     qAlign.setFromUnitVectors(up, normal);
     qSpin.setFromAxisAngle(up, rng() * TAU);
     dummy.quaternion.copy(qAlign).multiply(qSpin);
-    dummy.scale.set(rT * (0.82 + rng() * 0.36), thick, rT * (0.82 + rng() * 0.36));
+    dummy.scale.set(rT * (0.82 + rng() * 0.36), rN, rT * (0.82 + rng() * 0.36));
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
-    tint.setRGB(0.86 + 0.12 * rng(), 0.89 + 0.12 * rng(), 0.8 + 0.1 * rng());
+    tint.setRGB(0.8 + 0.16 * rng(), 0.86 + 0.14 * rng(), 0.74 + 0.12 * rng());
     mesh.setColorAt(i, tint);
   }
   mesh.instanceMatrix.needsUpdate = true;

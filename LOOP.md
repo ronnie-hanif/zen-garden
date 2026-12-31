@@ -1117,3 +1117,27 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** after shows a re-sculpted smoother organic boulder silhouette with deeper 5-octave displacement relief and smoother shaded surface; before/after camera identical; no facets from tessellation at 0.3 m. Rocks remain stylised vs Frame 1 but geometry target is measurably met.
 - **FPS cost:** before look harness 99.9 top / 98.1 low; after **93.5 top / 95.2 low** (~-6.4 top / -2.9 low FPS, within <=10 FPS technique budget; FPS >= 55). Selftest Idle 95.1 FPS / raking 94.0 FPS; build PASS (JS 736.77 kB); selftest **114/114**; zero errors.
 - **Verdict:** PASS (targets + visual proof embedded). Commit `L1b: ...`.
+
+### L2b - TARGET (written before code; geometry targets for 3D moss clumps)
+- **Loop:** L2b (rock surface + 3D moss creep as instanced 3D clumps, not texture-only).
+- **Baseline before code:** production shots `screenshots/look-L2b-before-noon-*` captured from L1b build (same camera/garden; 11/11 hero, zero errors, topFps 93.5 / lowFps 92.2). Current `buildRockMossCreep` uses 37-84 small flat cushions (1.2-2.8 cm radius, vertical radius 2.6-11 mm, only ~0.5-1 mm offset -> ~3-12 mm proud) spread over the rock; worker/reviewer flagged moss creep as flat pasted green.
+- **Measurable targets (after code must meet these exact numbers):**
+  1. `buildRockMossCreep` becomes clustered **instanced 3D clumps**: **36-96 clumps per rock** (`round(36 + mossAmount * 64)`: small jagged ~52, large round ~95), grouped into **3-5 cluster patches** on the greenest upper faces (cluster radius ~0.18 × rock size; clumps overlap inside each patch).
+  2. Clump geometry: smooth indexed deformed sphere **SphereGeometry(1, 9, 6) = 70 vertices / 108 triangles**, 1 InstancedMesh per rock (1 draw call). On the 0.55 m boulder: tangential width **1.8-4.2 cm** (`radius 0.016-0.038 * size`), normal height radius **0.009-0.016 * size**, center offset along normal `0.6-0.8 × normalRadius` -> **8-16 mm proud of the rock surface** (actual top height range target 8-16 mm; bottom embedded).
+  3. Keep normal alignment + random spin, castShadow, varied sage-green instance colours from ART SPEC palette, legibility against dark stone; no change to rock sizes/UVs/vertex colours/jagged path/exports.
+- **Visual proof:** embed same-camera before/after pair `look-L2b-before-noon-closeup-rock.png` vs `look-L2b-after-noon-closeup-rock.png` (and moss close-up) in LOOP.md.
+- **Gate:** build PASS; selftest **114/114**; FPS >= 55 (cost <= 10 FPS); zero errors; commit `L2b: ...`.
+
+### L2b - PASS: Clustered instanced 3D moss clumps on rocks (36-96/rock, 8-16 mm proud)
+- **Geometry targets met:** `buildRockMossCreep` now creates **36-96 clumps per rock** (`round(36 + moss*64)`: 53 small -> 95 large), grouped into **3-5 cluster patches** (cluster radius 0.22 × size); geometry **SphereGeometry(1, 9, 6) = 70 verts / 108 tris** instanced 1 draw call/rock; tangential width **1.8-4.2 cm** and normal height radius **0.009-0.016 × size**, normal offset 0.6-0.8 rN -> clump tops **8-16 mm proud** of the 0.55 m boulder; embedded bottoms, normal-aligned, random spin, castShadow, sage tint variation. Rock geometry/UV/colours/exports untouched.
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![L2b before close-up rock](screenshots/look-L2b-before-noon-closeup-rock.png)
+![L2b after close-up rock](screenshots/look-L2b-after-noon-closeup-rock.png)
+
+![L2b before close-up moss](screenshots/look-L2b-before-noon-closeup-moss.png)
+![L2b after close-up moss](screenshots/look-L2b-after-noon-closeup-moss.png)
+
+- **Visual change:** after rock close-up shows distinct rounded 3D moss clumps standing proud of the dark cracked rock in 3-5 clusters (instead of the previous flatter/pasted layer), with visible side shading and contact on the rock; moss close-up shows clustered clumps along top/right/side rim of the flat boulder. Clumps read as chunky 3D moss, not texture-only.
+- **FPS cost:** before look harness 93.5 top / 92.2 low; after **94.4 top / 93.7 low** (**+0.9/+1.5 FPS, 0 cost** - fewer tris/clump 108 vs 234); selftest Idle 94.8 FPS / raking 94.7 FPS; build PASS (JS 737.09 kB); selftest **114/114**; zero errors.
+- **Verdict:** PASS (targets + before/after proof embedded).
