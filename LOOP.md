@@ -577,3 +577,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** `startFps=95.3`, `idleFps=95.1`, zero console errors. (Thickness 0.012 m per library audit, within 0.015 m spec; selftest moss checks pass.)
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 94.8 FPS, raking 95.4 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M15 - PASS: Moss grows on rock surfaces (patchy green on upper faces)
+- **TARGET (before code):** verify placed rocks carry patchy moss tint on their upper faces (moss-on-rock coverage) that blends into grey stone, not a uniform green shell; fix only if coverage is absent or wholly green.
+- **Screenshot:** `screenshots/m15-closeup-mossrock.png` (hero garden, elevated close view of the round boulder, Noon, HUD hidden) - green moss coverage spread unevenly over the crown and upper faces, fading to grey `#8a8d90` on the under/side faces; darker crevices keep the pebbled normal detail; the smaller rock reads the same way.
+- **Metrics:** `startFps=93.9`, `idleFps=95.1`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.6 FPS, raking 95.7 FPS). No code change needed.
+- **Verdict:** PASS.
