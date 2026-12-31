@@ -758,3 +758,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `label=m18`, `shot=branch`, `files=m18-branch-reset-morning.png, m18-branch-top-morning.png`, `startFps=93.8`, `idleFps=94.9`, `errors=[]`; selftest world check: 51 silhouettes / 3 layers, branch mapping `morning:blossom, noon:pine, golden:blossom, moonlit:pine`, glow/fog true.
 - **Gate:** `npm run build` PASS (after comment-only world.ts edits); `npm run selftest` **114/114** (Idle 94.5 FPS, raking 95.4 FPS).
 - **Verdict:** PASS. Comment-only Rule 9 fixes applied; no runtime behavior changed.
+
+### M19 - TARGET (written before checks/code)
+- **Loop:** M19 (Block B, materials/world validation: fog/haze per preset).
+- **One check:** verify each lighting preset has depth haze/fog matched to its backdrop horizon so silhouettes and ground dissolve softly instead of ending hard, while the tray stays crisp; fix only if a preset lacks fog, fog colour/far mismatches the palette, or haze hides the tray.
+- **Measurable check:** loop-shot `fog` screenshots (`m19-fog-{morning,noon,moonlit}-low.png`) show preset-matched haze; selftest preset-world check verifies all four presets' fog colour/far (morning/noon/golden far 56 m, moonlit far 52 m), ground clearing, 3 layers; build PASS; selftest **114/114**; FPS >= 55; zero console errors.
+
+### M19 - PASS: Depth haze/fog matches each preset and dissolves silhouettes/horizon
+- **Screenshots:** `screenshots/m19-fog-morning-low.png` (Low Angle, HUD hidden; blossom branch + petals, lavender-blue sky -> peach-cream horizon, cream/sage hills dissolved into haze, tray crisp); `m19-fog-noon-low.png` (pastel blue sky -> cream horizon, pale sage hills, pine branch top-right, tray crisp); `m19-fog-moonlit-low.png` (slate-indigo sky with stars/fireflies, moonlit silhouettes fade into dark slate haze, glowing lantern and cool blue sand). No hard plane/silhouette edge or washed-out tray in any preset.
+- **Metrics (loop-shot JSON):** `startFps=94.2`, `idleFps=94.7`, `errors=[]`; `fog_morning`: fog true, near 9/far 56, color `#f3ddc6`, world 51 silhouettes/3 layers/branch blossom/glow+fog true; `fog_noon`: 9/56 `#ece3d3`, pine; `fog_moonlit`: 8/52 `#3d4459`, pine. Selftest all four presets: morning `#f3ddc6` far 56, noon `#ece3d3` far 56, golden `#f2bd94` far 56, moonlit `#3d4459` far 52, 51 silhouettes/3 layers each.
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (FPS checks passed; zero console errors).
+- **Verdict:** PASS. No code change needed.
