@@ -3,9 +3,13 @@
 A running record of phases, decisions, gate results, realism scores and measurements.
 Newest entries at the bottom of each section.
 
-## Project summary (updated at the end)
+## Project summary (final — see the detailed Final Summary at the bottom)
 
-_In progress — final summary will be written after Phase 6._
+- **Phases completed:** 0, 1, 2, 3, 4, 5, 6 — all gated green and committed (`phase N: <name>`). Phase 7 (GitHub + Vercel deploy) was not requested and is not done.
+- **Final realism scores:** overall **4.1 / 5** (Top-Down 4.0, Low Angle 4.2) after four capped loops; stopped when the average reached ≥ 4.0.
+- **FPS measured (selftest, 1440×900, forced WebGL hardware path):** idle garden **93.3–94.1 FPS**, continuous raking stress **87.0–93.4 FPS** across runs (60 target, 55 floor). Realism harness hero scene: ≈ 94–95 FPS.
+- **Selftest:** **94 / 94 checks pass**, including real WebGPU backend load + non-blank rendering and forced-WebGL full interaction run.
+- **Run it:** `npm run dev` → http://localhost:5173 (`npm run build` + `npm run selftest` for the gate; see `README.md` for controls).
 
 ## Decisions
 
@@ -210,6 +214,78 @@ _In progress — final summary will be written after Phase 6._
 - Raw sand grain is sub-pixel at full top-down tray distance by definition; the texture now reads as clearly granular from the preset and resolves individual grains in the 0.32 m close-up.
 - Next: Phase 6 perf pass with realistic measurement (software WebGL vs WebGPU/raster notes), HUD polish, README controls list, final summary and cleanup.
 
-## Phase 6 — Perf pass, HUD polish, README
+## Phase 6 — Perf pass, HUD polish, README, final summary
 
-_Pending._
+**Delivered**
+- **Performance pass — dirty-rectangle sand updates + analytic normals.**
+  - `SandField` now tracks a dirty grid rectangle per change (`markDirty` in `applyBrush`, `markFullDirty` on undo/redo/reset/deserialize) and exposes `takeDirtyRect()`. A local brush stamp touches roughly 1–3k vertices instead of all 65,536.
+  - `updateSandSurface(rect)` in `main.ts` rewrites only positions/colours/normals inside the dirty rectangle using closed-form heightfield normals (`n = normalize(-dh/dx·DZ, 2·DX·DZ, -dh/dz·DX)`) instead of `computeVertexNormals()` over 130k triangles every frame. Initial load, undo/redo/reset and garden loads still rebuild the full grid.
+  - Before optimisation, an 11-object hero scene measured **94.6 FPS idle / 60.5 FPS during continuous raking stress** (borderline vs the 60 target). After optimisation: **86.7–94.6 FPS idle / 94.2 FPS raking stress** in the same harness. Visual check against Loop 4 screenshots confirmed identical shading (no normal or dirty-region artifacts).
+  - Final gate run after all Phase 6 changes: **93.3 FPS idle / 87.0 FPS raking stress** (run-to-run variance; both comfortably above thresholds).
+- **Selftest perf gate (Phase 6 section):** measured in the production build at 1440×900 via `requestAnimationFrame` over 2.5 s each — **idle 94.1 FPS** with 7 placed objects, **continuous raking 93.4 FPS** (one 7-tine stamp + one sand-mesh sync per rendered frame). Budget floor 55 FPS is asserted; idle target 60 FPS asserted. No feature simplification was needed.
+- **Optional ambient sound (`src/audio.ts`)** — was a placeholder HUD chip until now, implemented for Phase 6:
+  - Procedural WebAudio only: 3 s seeded brown-noise loop → lowpass swept by 0.07 Hz LFO (gusts) → gain swelled by 0.045 Hz LFO → master; second noise path → 1.1 kHz bandpass air layer; sparse pentatonic chime phrases (1–3 notes, sine partials 1× / 2.01× / 2.99×, exponential envelopes, random stereo pan) through a synthetic echo (0.31 s delay, 0.3 feedback, 1.7 kHz wet tone, 0.45 wet).
+  - Default **OFF**; first click builds/resumes the `AudioContext` (autoplay-policy safe), 1.3 s fade-in, single greeting note, "Sound on / Sound off" label + `aria-pressed` + accent style. Muting fades out over 0.45 s, cancels chime timers and suspends the context; `pagehide` stops it. No audio files, no network.
+- **HUD polish**
+  - Default Reset View backed off to `(0, 3.54, 4.24)` so the whole tray fits between the side panels at 1280–1440 px (previously the right panel overlapped the tray's back-right corner). Top-Down and Low Angle unchanged.
+  - In Build Mode the Object Library moves to the top of the right panel (Camera/Light/Garden follow below, panel scrolls); switching back to Rake Mode restores Camera/Light first. Right panel scroll resets to top on mode change.
+  - Active lighting card made clearly visible (warm gradient fill, brighter border, sand-bright label, halo around swatch).
+  - Verified layouts via preview-build screenshots at 1440×900 (Rake and Build) and 1280×720: centre of the tray always clear; side panels never cover it; HUD remains legible with the FPS counter and renderer badge.
+- **README.md** written with run commands, full controls list for Rake/Build/Camera/Light/Sound/Garden, object library and hard dimensions, save-format contract, architecture/file map, measured performance, realism summary, and honest cut/simplification list.
+- Cleaned temporary debug/perf scripts; repo scripts are only `selftest.mjs` and `realism-shots.mjs` (screenshots and temp outputs are gitignored).
+
+**Decisions**
+- **D031 — Dirty rectangles + analytic normals over lowering sand resolution.** Kept the full 256×256 heightfield and 65k-vertex mesh; localising updates removed the frame-time spike without visible quality loss.
+- **D032 — Perf gate thresholds:** idle ≥ 60 FPS and active raking ≥ 55 FPS (the brief's "below 55 → simplify" floor), measured in the selftest rather than relying on the HUD readout. Actual results exceed both comfortably.
+- **D033 — Sound is entirely synthesised at toggle time.** No audio buffers are fetched or decoded from files; the noise buffer is generated in JS and chime phrases are scheduled from a pentatonic table.
+- **D034 — Build Mode shows library first.** Object placement is the primary Build Mode task, so the library/ inspector lead the right panel; camera/mood/garden remain one scroll below.
+- **D035 — README documents known limits explicitly** (circular footprints, no object-edit undo, no rotation handle beyond wheel + slider, no cloud, Phase 7 not run) so nothing is rounded up.
+
+**Gate**
+- `npm run build` — PASS (tsc strict + vite build, 21 modules, dist JS ≈ 695 kB + lazy `three.webgpu` chunk ≈ 634 kB).
+- `npm run selftest` — PASS, **94/94 checks** (includes WebGPU backend load, non-blank WebGPU scene snapshot, all earlier phases, lighting/camera presets, HUD mode ordering, perf gates, ambient sound default/on/off, zero console errors).
+- Visual checks: preview-build screenshots `screenshots/phase6-rake-1440.png`, `phase6-build-1440.png`, `phase6-hud-1280.png`; performance-neutral rendering verified against Loop 4.
+
+**Notes / follow-ups**
+- Headless WebGPU runs on a software adapter in this environment, so its FPS readout (≈9–20) is not representative; functional and pixel checks pass, while the FPS gate uses the hardware-accelerated forced-WebGL path.
+- `npm run dev` port 5173 was occupied by an unrelated process during this session, so local visual checks used a private port; the configured `dev` script remains port 5173 as specified.
+
+---
+
+## Final Summary
+
+**Phases completed**
+- **Phase 0 — Scaffold, renderer + fallback, empty tray, orbit camera:** Vite 8 + TypeScript strict + Three r188; startup WebGPU probe → `WebGPURenderer` verified backend → automatic `WebGLRenderer` fallback (`?renderer=webgl` forces it); HUD renderer badge; walnut tray at exact hard dimensions; procedural textures; damped OrbitControls; camera presets; toggleable FPS counter.
+- **Phase 1 — Sand heightfield + wooden rake + smoothing rake + undo:** 256×256 real heightfield, brush engine, 32-step grouped undo/redo, undoable Reset Sand with in-button confirm, compressed sand serialization, displaced sand mesh with procedural albedo/normal/roughness and palette vertex shading.
+- **Phase 2 — Remaining tools, patterns, object depressions:** Round Rake, Stick, Mound, Pattern Stamp (Wave / Spiral / Lines), adjustable tine spacing and tool width, basin-stamp depressions with displaced rims.
+- **Phase 3 — Build Mode + full object library:** 17 procedural objects (9 rocks, lantern, pine, 2 moss patches, fence, basin, bridge, stepping stones) at audited hard dimensions; arm-and-place with footprint cursor and validity, drag move, wheel + slider rotate, slider scale, delete button + key, tray bounds, overlap rule (moss under rocks only), selection ring/inspector, mode toggle.
+- **Phase 4 — Save system, gallery, export/import, autosave:** version-1 `GardenSave`, localStorage named saves, Save / Save As New / Load / Duplicate / Rename / Delete, gallery overlay with real canvas thumbnails, live + stored JSON export, validated import with collision-suffixed names, draft autosave every 30 s / on hide / on unload with startup restore.
+- **Phase 5 — Lighting presets + capped realism loops:** Morning / Noon / Golden Hour / Moonlit UI + tuned rigs + backdrop gradients + lantern glow; four realism loops with screenshots, scores logged, visual polish; stopped at average 4.1.
+- **Phase 6 — Perf pass, HUD polish, README, summary:** dirty-rect sand updates + analytic normals, perf gates, procedural WebAudio wind/chimes with default-off toggle, camera framing and panel-order polish, README, this summary.
+
+**Final realism scores (honest, 1–5)**
+- Loop 4 under Golden Hour: **Top-Down 4.0** (grain 4.0, groove 4.0, stone PBR 3.5, shadow 4.0, mood 4.5) and **Low Angle 4.2** (grain 4.0, groove 4.5, stone PBR 4.0, shadow 4.0, mood 4.5). **Overall 4.1 / 5.**
+- Progression: 2.75 (baseline Noon) → 3.6 → 3.8 (Noon) → 4.1 (Golden Hour). No 5/5 is claimed. Stone PBR / stylized pine silhouette is the weakest area; close-up at ≈0.32 m confirms individual sand grains and groove relief.
+
+**FPS measured**
+- Selftest, 1440×900 forced-WebGL hardware path: **93.3–94.1 FPS idle** with 7 objects; **87.0–93.4 FPS during continuous raking stress** across runs (stamp + mesh sync every frame). Both exceed the 60 target / 55 floor.
+- Realism harness, 1440×900, 11-object hero garden: **≈ 94–95 FPS** Top-Down and Low Angle. WebGPU headless software numbers were not used as perf evidence.
+
+**What was cut / simplified, and why**
+- Removed `PCFSoftShadowMap` usage because Three r188 deleted it (warns); using `PCFShadowMap` + tuned radius.
+- Circular collision footprints instead of per-shape collision meshes (cheap, rotation-safe, conservative clearance).
+- No undo for object add/delete/move themselves — undo covers sand including all object depressions.
+- Rotation is wheel-over-object + slider, no additional 3D handle (allowed by "scroll or handle").
+- No volume slider; ambient audio is a single default-off toggle.
+- No cloud/accounts/backend, no external assets/env maps, no photogrammetry; procedural stylization limits the pine/stone to 3.5–4.0 scores.
+- Mobile/tablet HUD is functional but desktop-first; no dedicated touch layout.
+- Phase 7 (GitHub push + Vercel deploy) not requested, not done.
+
+**How to run**
+```bash
+npm run dev        # http://localhost:5173
+npm run build      # type-check + production build to dist/
+npm run selftest   # 94-check headless gate (uses dist/, so build first)
+npm run preview    # serve dist/ on port 4173
+```
+Force WebGL with `/?renderer=webgl`. Controls, save format, object dimensions and project layout are documented in `README.md`. Evidence screenshots live in `screenshots/` (gitignored); regenerate with `node scripts/realism-shots.mjs`.

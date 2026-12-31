@@ -13,6 +13,14 @@
 
 export type SandPattern = 'wave' | 'spiral' | 'lines' | 'rings' | 'basin';
 
+/** Inclusive grid-index rectangle of samples changed since the renderer last synced. */
+export interface DirtyRect {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
 export interface BrushStamp {
   radius: number;
   depth: number;
@@ -108,8 +116,39 @@ export class SandField {
   private pendingStrokeBase: Float32Array | null = null;
   private strokeActive = false;
 
+  // Dirty rectangle since the renderer's last sync (lets a local stamp update ~1k vertices instead of 65k).
+  private dirtyMinX = 0;
+  private dirtyMaxX = SAND_NX - 1;
+  private dirtyMinZ = 0;
+  private dirtyMaxZ = SAND_NZ - 1;
+
   constructor() {
     this.offsets = defaultOffsets();
+  }
+
+  /** Returns the accumulated dirty rectangle and clears it. Null when nothing changed since the last call. */
+  takeDirtyRect(): DirtyRect | null {
+    if (this.dirtyMinX > this.dirtyMaxX || this.dirtyMinZ > this.dirtyMaxZ) return null;
+    const rect: DirtyRect = { x0: this.dirtyMinX, x1: this.dirtyMaxX, z0: this.dirtyMinZ, z1: this.dirtyMaxZ };
+    this.dirtyMinX = SAND_NX;
+    this.dirtyMaxX = -1;
+    this.dirtyMinZ = SAND_NZ;
+    this.dirtyMaxZ = -1;
+    return rect;
+  }
+
+  private markDirty(ix0: number, ix1: number, iz0: number, iz1: number): void {
+    if (ix0 < this.dirtyMinX) this.dirtyMinX = ix0;
+    if (ix1 > this.dirtyMaxX) this.dirtyMaxX = ix1;
+    if (iz0 < this.dirtyMinZ) this.dirtyMinZ = iz0;
+    if (iz1 > this.dirtyMaxZ) this.dirtyMaxZ = iz1;
+  }
+
+  private markFullDirty(): void {
+    this.dirtyMinX = 0;
+    this.dirtyMaxX = SAND_NX - 1;
+    this.dirtyMinZ = 0;
+    this.dirtyMaxZ = SAND_NZ - 1;
   }
 
   get canUndo(): boolean {
@@ -195,6 +234,7 @@ export class SandField {
       this.redoStack.push(this.offsets.slice());
       this.version++;
       this.historyVersion++;
+      this.markFullDirty();
       return true;
     }
     const prev = this.undoStack.pop();
@@ -203,6 +243,7 @@ export class SandField {
     this.offsets.set(prev);
     this.version++;
     this.historyVersion++;
+    this.markFullDirty();
     return true;
   }
 
@@ -214,6 +255,7 @@ export class SandField {
     this.offsets.set(next);
     this.version++;
     this.historyVersion++;
+    this.markFullDirty();
     return true;
   }
 
@@ -225,6 +267,7 @@ export class SandField {
     this.offsets.set(defaultOffsets());
     this.version++;
     this.historyVersion++;
+    this.markFullDirty();
   }
 
   /** Clears undo history (used when loading a saved garden). */
@@ -396,6 +439,7 @@ export class SandField {
 
     if (changed) {
       this.commitChange(preSnapshot);
+      this.markDirty(ix0, ix1, iz0, iz1);
       this.version++;
     }
   }
@@ -502,6 +546,7 @@ export class SandField {
     this.offsets.set(offsets);
     this.clearHistory();
     this.version++;
+    this.markFullDirty();
   }
 
   /** Cheap checksum used by the selftest (sum of absolute offsets in micrometres). */

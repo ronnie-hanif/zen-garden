@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { WebGPURenderer } from 'three/webgpu';
 import './style.css';
+import { AmbientAudio } from './audio';
 import { LIGHTING_PRESETS, applyLighting, lanternGlow, type LightingPreset } from './lighting';
 import { autosave, isValidGarden, normalizeGardenName, saves, uniqueGardenName, type GardenSave } from './save';
 import {
@@ -24,6 +25,7 @@ import {
   SAND_NZ,
   SandField,
   type BrushStamp,
+  type DirtyRect,
 } from './sand';
 import {
   DEFAULT_BRUSH_SETTINGS,
@@ -80,6 +82,7 @@ interface ZenDebug {
   applySave: (save: GardenSave) => void;
   autosaveNow: (announce?: boolean) => void;
   getRendererSettings: () => { shadowType: number; shadowsEnabled: boolean; toneMapping: number; exposure: number; backgroundIsTexture: boolean; sunIntensity: number; moonGlow: number };
+  getAudio: () => { enabled: boolean; state: string };
 }
 
 declare global {
@@ -209,7 +212,8 @@ interface ViewPreset {
 
 // Default three-quarter view, high top-down (raking) view, and a low grazing angle.
 const VIEWS: Record<string, ViewPreset> = {
-  reset: { position: new THREE.Vector3(0, 3.3, 3.95), target: new THREE.Vector3(0, 0.08, 0.02) },
+  // Default three-quarter view, backed off just enough that the whole tray fits between the side panels at 1280–1440 px.
+  reset: { position: new THREE.Vector3(0, 3.54, 4.24), target: new THREE.Vector3(0, 0.08, 0.02) },
   top: { position: new THREE.Vector3(0, 4.98, 0.24), target: new THREE.Vector3(0, 0.09, 0.02) },
   // Low grazing view (~13° elevation): close enough to feel the objects, high enough to read the rake grooves.
   low: { position: new THREE.Vector3(2.55, 1.02, 2.95), target: new THREE.Vector3(0, 0.12, 0) },
@@ -333,13 +337,14 @@ async function boot(): Promise<void> {
   const colAttr = new THREE.BufferAttribute(colors, 3);
   posAttr.setUsage(THREE.DynamicDrawUsage);
   colAttr.setUsage(THREE.DynamicDrawUsage);
+  const normals = new Float32Array(vertCount * 3);
+  const normalAttr = new THREE.BufferAttribute(normals, 3);
+  normalAttr.setUsage(THREE.DynamicDrawUsage);
   sandGeo.setAttribute('position', posAttr);
   sandGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   sandGeo.setAttribute('color', colAttr);
+  sandGeo.setAttribute('normal', normalAttr);
   sandGeo.setIndex(new THREE.BufferAttribute(indices, 1));
-  sandGeo.computeVertexNormals();
-  const normalAttr = sandGeo.getAttribute('normal') as THREE.BufferAttribute;
-  normalAttr.setUsage(THREE.DynamicDrawUsage);
 
   const sandMat = new THREE.MeshStandardMaterial({
     map: sandTex.map,
@@ -357,27 +362,57 @@ async function boot(): Promise<void> {
   sandMesh.frustumCulled = false;
   scene.add(sandMesh);
 
-  /** Pushes the heightfield into the sand mesh: real displacement, height-shaded vertex colours, recomputed normals. */
-  const updateSandSurface = (): void => {
+  /**
+   * Pushes the heightfield into the sand mesh for one dirty rectangle: real vertical
+   * displacement, height-shaded vertex colours and analytic heightfield normals.
+   * A local brush stamp touches roughly 1–3k vertices instead of all 65k, keeping
+   * continuous raking comfortably above 60 FPS. Full-grid updates happen only on
+   * undo/redo/reset/load (all of which mark the whole field dirty).
+   */
+  const updateSandSurface = (dirty: DirtyRect): void => {
     const off = sandField.offsets;
-    for (let iz = 0; iz < SAND_NZ; iz++) {
+    const x0 = clamp(dirty.x0, 0, SAND_NX - 1);
+    const x1 = clamp(dirty.x1, 0, SAND_NX - 1);
+    const z0 = clamp(dirty.z0, 0, SAND_NZ - 1);
+    const z1 = clamp(dirty.z1, 0, SAND_NZ - 1);
+    for (let iz = z0; iz <= z1; iz++) {
       const row = iz * SAND_NX;
       const rowPrev = (iz > 0 ? iz - 1 : 0) * SAND_NX;
       const rowNext = (iz < SAND_NZ - 1 ? iz + 1 : SAND_NZ - 1) * SAND_NX;
       const rowPrev2 = (iz > 1 ? iz - 2 : 0) * SAND_NX;
       const rowNext2 = (iz < SAND_NZ - 2 ? iz + 2 : SAND_NZ - 1) * SAND_NX;
-      for (let ix = 0; ix < SAND_NX; ix++) {
+      for (let ix = x0; ix <= x1; ix++) {
         const i = row + ix;
         const rel = off[i];
-        positions[i * 3 + 1] = SAND_BASE_Y + rel;
+        const p = i * 3;
+        positions[p + 1] = SAND_BASE_Y + rel;
+
         const ixL = ix > 0 ? ix - 1 : 0;
         const ixR = ix < SAND_NX - 1 ? ix + 1 : SAND_NX - 1;
         const ixL2 = ix > 1 ? ix - 2 : 0;
         const ixR2 = ix < SAND_NX - 2 ? ix + 2 : SAND_NX - 1;
-        const curvature = rel - (off[row + ixL] + off[row + ixR] + off[rowPrev + ix] + off[rowNext + ix]) * 0.25;
+        const hl = off[row + ixL];
+        const hr = off[row + ixR];
+        const hu = off[rowPrev + ix];
+        const hd = off[rowNext + ix];
+
+        // Analytic normal from the heightfield gradient (equivalent to smooth vertex normals
+        // for this regular grid, without allocating or re-walking 130k triangles).
+        let nx = -(hr - hl) * dzStep;
+        let nz = -(hd - hu) * dxStep;
+        let ny = 2 * dxStep * dzStep;
+        const invLen = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+        nx *= invLen;
+        ny *= invLen;
+        nz *= invLen;
+        normals[p] = nx;
+        normals[p + 1] = ny;
+        normals[p + 2] = nz;
+
+        const curvature = rel - (hl + hr + hu + hd) * 0.25;
         // Broader cavity term (two grid cells out) reads as baked ambient occlusion in grooves,
         // basin bowls under objects and along the tray edge; it also grounds objects visually.
-        const wide = (off[row + ixL] + off[row + ixR] + off[rowPrev + ix] + off[rowNext + ix] + off[row + ixL2] + off[row + ixR2] + off[rowPrev2 + ix] + off[rowNext2 + ix]) * 0.125;
+        const wide = (hl + hr + hu + hd + off[row + ixL2] + off[row + ixR2] + off[rowPrev2 + ix] + off[rowNext2 + ix]) * 0.125;
         const cavity = wide - rel;
         // Grooves darken towards #b8a67e; ridges lift towards #efe3c2. Curvature + cavity add occlusion.
         const grooveMix = clamp(
@@ -392,19 +427,24 @@ async function boot(): Promise<void> {
         cr += (RIDGE_RATIO[0] - cr) * ridgeMix;
         cg += (RIDGE_RATIO[1] - cg) * ridgeMix;
         cb += (RIDGE_RATIO[2] - cb) * ridgeMix;
-        colors[i * 3] = cr;
-        colors[i * 3 + 1] = cg;
-        colors[i * 3 + 2] = cb;
+        colors[p] = cr;
+        colors[p + 1] = cg;
+        colors[p + 2] = cb;
       }
     }
     posAttr.needsUpdate = true;
     colAttr.needsUpdate = true;
-    sandGeo.computeVertexNormals();
     normalAttr.needsUpdate = true;
   };
-  updateSandSurface();
 
-  let lastSandVersion = sandField.version;
+  let lastSandVersion = -1;
+  const syncSandSurface = (): void => {
+    if (sandField.version === lastSandVersion) return;
+    lastSandVersion = sandField.version;
+    const rect = sandField.takeDirtyRect();
+    updateSandSurface(rect ?? { x0: 0, x1: SAND_NX - 1, z0: 0, z1: SAND_NZ - 1 });
+  };
+  syncSandSurface();
 
   // ── Pointer → sand raycasting ──────────────────────────────────────────
   const raycaster = new THREE.Raycaster();
@@ -1203,6 +1243,14 @@ async function boot(): Promise<void> {
     canvas.classList.toggle('mode-build', mode === 'build');
     leftPanel.hidden = mode !== 'rake';
     buildSection.hidden = mode !== 'build';
+    // In Build Mode the Object Library moves to the top of the right panel; Rake Mode puts Camera/Light first.
+    const rp = document.getElementById('right-panel');
+    const gardenAnchor = document.getElementById('garden-section');
+    if (rp && buildSection.parentElement === rp) {
+      if (mode === 'build') rp.insertBefore(buildSection, rp.firstElementChild);
+      else if (gardenAnchor) rp.insertBefore(buildSection, gardenAnchor);
+      rp.scrollTop = 0;
+    }
     brushRing.visible = false;
     buildRing.visible = false;
     if (mode === 'rake') {
@@ -1404,6 +1452,35 @@ async function boot(): Promise<void> {
     fpsToggle.setAttribute('aria-pressed', String(!fpsCounter.hidden));
   });
 
+  // ── Optional ambient sound: procedural WebAudio wind + chimes, default OFF ──
+  const soundToggle = $<HTMLButtonElement>('sound-toggle');
+  const ambient = new AmbientAudio();
+  let soundBusy = false;
+  const syncSoundUI = (): void => {
+    const on = ambient.enabled;
+    soundToggle.textContent = on ? 'Sound on' : 'Sound off';
+    soundToggle.setAttribute('aria-pressed', String(on));
+    soundToggle.classList.toggle('sound-on', on);
+    soundToggle.title = on ? 'Ambient wind and chimes on — click to mute' : 'Procedural ambient sound (off by default)';
+  };
+  soundToggle.addEventListener('click', async () => {
+    if (soundBusy) return;
+    soundBusy = true;
+    try {
+      if (ambient.enabled) {
+        ambient.stop();
+      } else {
+        const started = await ambient.start();
+        if (!started) showToast('Audio could not start in this browser', true);
+      }
+      syncSoundUI();
+    } finally {
+      soundBusy = false;
+    }
+  });
+  syncSoundUI();
+  window.addEventListener('pagehide', () => ambient.stop());
+
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -1480,10 +1557,7 @@ async function boot(): Promise<void> {
   /** Copies the current 3D canvas into a 480×300 JPEG data URL for gallery thumbnails. */
   function captureThumbnail(): string | undefined {
     try {
-      if (sandField.version !== lastSandVersion) {
-        lastSandVersion = sandField.version;
-        updateSandSurface();
-      }
+      syncSandSurface();
       controls.update();
       renderer.render(scene, camera);
       const src = renderer.domElement as HTMLCanvasElement;
@@ -2025,6 +2099,7 @@ async function boot(): Promise<void> {
         moonGlow: lanternGlow(currentLighting),
       };
     },
+    getAudio: () => ({ enabled: ambient.enabled, state: ambient.contextState }),
   };
   window.__zen = debug;
 
@@ -2040,10 +2115,7 @@ async function boot(): Promise<void> {
     }
     controls.update();
 
-    if (sandField.version !== lastSandVersion) {
-      lastSandVersion = sandField.version;
-      updateSandSurface();
-    }
+    syncSandSurface();
     if (sandField.historyVersion !== lastHistoryVersion) {
       lastHistoryVersion = sandField.historyVersion;
       refreshHistoryUI();

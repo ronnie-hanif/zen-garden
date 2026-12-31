@@ -1118,11 +1118,116 @@ async function main() {
       );
       check(
         'Reset View preset returns to the default three-quarter view',
-        camReset.active === 'reset' && near(camReset.pos, [0, 3.3, 3.95], 0.08) && near(camReset.target, [0, 0.08, 0.02]),
+        camReset.active === 'reset' && near(camReset.pos, [0, 3.54, 4.24], 0.08) && near(camReset.target, [0, 0.08, 0.02]),
         `pos (${camReset.pos.map((v) => v.toFixed(2)).join(', ')})`,
       );
 
       check('No console errors across the complete interaction run', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
+    }
+
+    // ── 8. Perf pass + ambient sound + HUD polish ───────────────────────
+    if (PHASE >= 6) {
+      section('Performance & ambient sound');
+
+      // Build Mode puts the Object Library at the top of the right panel; Rake Mode restores Camera first.
+      await page.evaluate(() => {
+        window.__zen.setMode('build');
+        window.__zen.armObject(null);
+        window.__zen.selectObject(null);
+      });
+      await page.waitForTimeout(140);
+      const orderBuild = await page.evaluate(() => ({
+        first: document.getElementById('right-panel')?.firstElementChild?.id,
+        hidden: document.getElementById('build-section')?.hidden,
+      }));
+      await page.evaluate(() => {
+        window.__zen.setMode('rake');
+        window.__zen.selectObject(null);
+        window.__zen.armObject(null);
+        window.__zen.camera.position.set(0, 3.54, 4.24);
+        window.__zen.controls.target.set(0, 0.08, 0.02);
+        window.__zen.controls.update();
+      });
+      await page.waitForTimeout(220);
+      const orderRake = await page.evaluate(() => ({ first: document.getElementById('right-panel')?.firstElementChild?.id }));
+      check(
+        'HUD polish: Object Library leads the right panel in Build Mode; Camera leads in Rake Mode',
+        orderBuild.first === 'build-section' && orderBuild.hidden === false && orderRake.first === 'camera-section',
+        `build: #${orderBuild.first}, rake: #${orderRake.first}`,
+      );
+
+      // Measure rendered frames via requestAnimationFrame: idle garden + continuous raking (one stamp + one
+      // dirty-rect mesh sync every frame, the worst-case per-frame sand update).
+      const perf = await page.evaluate(async () => {
+        const measure = (fn, ms) =>
+          new Promise((resolve) => {
+            let frames = 0;
+            let start = null;
+            const tick = (t) => {
+              if (start === null) start = t;
+              fn(frames);
+              frames++;
+              if (t - start >= ms) resolve(((frames - 1) * 1000) / (t - start));
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          });
+        const idle = await measure(() => undefined, 2500);
+        const s = window.__zen.sand;
+        s.beginStroke();
+        const stress = await measure((frame) => {
+          s.applyBrush(-0.95 + ((frame * 0.011) % 1.9), 0.08 + Math.sin(frame * 0.08) * 0.24, {
+            radius: 0.15,
+            depth: 0.0058,
+            tines: 7,
+            spacing: 0.032,
+            angle: 0.15,
+            mode: 'groove',
+          });
+        }, 2500);
+        s.endStroke();
+        s.undo();
+        return {
+          idle: Number(idle.toFixed(1)),
+          stress: Number(stress.toFixed(1)),
+          objects: window.__zen.getObjects().length,
+          viewport: `${window.innerWidth}x${window.innerHeight}`,
+          renderer: window.__zen.rendererKind,
+        };
+      });
+      check('Idle garden holds the 60 FPS target', perf.idle >= 60, `${perf.idle} FPS with ${perf.objects} placed objects, ${perf.viewport}, ${perf.renderer}`);
+      check('Performance budget: continuous raking stays ≥ 55 FPS', perf.stress >= 55, `${perf.stress} FPS during continuous rake stamps + per-frame mesh sync (target 60, floor 55)`);
+
+      // Ambient sound: procedural WebAudio only; default off; toggles on/off.
+      const audioBefore = await page.evaluate(() => ({
+        text: document.getElementById('sound-toggle')?.textContent ?? '',
+        pressed: document.getElementById('sound-toggle')?.getAttribute('aria-pressed'),
+        audio: window.__zen.getAudio(),
+      }));
+      check('Ambient sound defaults to OFF', audioBefore.audio.enabled === false && audioBefore.text === 'Sound off' && audioBefore.pressed === 'false' && audioBefore.audio.state === 'closed', JSON.stringify(audioBefore.audio));
+      await page.click('#sound-toggle');
+      await page.waitForTimeout(500);
+      const audioOn = await page.evaluate(() => ({
+        text: document.getElementById('sound-toggle')?.textContent ?? '',
+        pressed: document.getElementById('sound-toggle')?.getAttribute('aria-pressed'),
+        audio: window.__zen.getAudio(),
+        toast: document.getElementById('toast')?.textContent ?? '',
+      }));
+      check(
+        'Sound toggle starts procedural WebAudio wind + chimes (running context, no audio files)',
+        audioOn.audio.enabled === true && audioOn.audio.state === 'running' && audioOn.text === 'Sound on' && audioOn.pressed === 'true' && !/could not start/i.test(audioOn.toast),
+        JSON.stringify(audioOn.audio),
+      );
+      await page.click('#sound-toggle');
+      await page.waitForTimeout(300);
+      const audioOff = await page.evaluate(() => ({
+        text: document.getElementById('sound-toggle')?.textContent ?? '',
+        pressed: document.getElementById('sound-toggle')?.getAttribute('aria-pressed'),
+        audio: window.__zen.getAudio(),
+      }));
+      check('Muting fades the ambience out and returns the toggle to OFF', audioOff.audio.enabled === false && audioOff.text === 'Sound off' && audioOff.pressed === 'false');
+
+      check('No console errors after perf, audio and HUD checks', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
     }
 
     // ── further phases get appended below as the app grows ──────────────
