@@ -17,6 +17,7 @@ import {
   DEFAULT_BRUSH_SETTINGS,
   TOOLS,
   createBrushStamp,
+  createObjectDepression,
   stampSpacingFor,
   type BrushSettings,
   type ToolDef,
@@ -47,6 +48,8 @@ interface ZenDebug {
   setTool: (id: ToolId) => void;
   heightChecksum: () => number;
   worldToScreen: (x: number, y: number, z: number) => { x: number; y: number };
+  pressSand: (x: number, z: number, footprint: number, strength?: number) => void;
+  getBrushInfo: () => Record<string, number | string | undefined>;
 }
 
 declare global {
@@ -394,8 +397,7 @@ async function boot(): Promise<void> {
 
   // ── Tools UI + state ───────────────────────────────────────────────────
   const toolButtonsEl = $('tool-buttons');
-  // Phase 1 exposes the wooden rake and smoothing rake; the remaining four tools land in Phase 2.
-  const availableTools: ToolDef[] = TOOLS.filter((t) => t.id === 'rake' || t.id === 'smooth');
+  const availableTools: ToolDef[] = TOOLS;
   const brushSettings: BrushSettings = { ...DEFAULT_BRUSH_SETTINGS };
   let activeTool: ToolId = 'rake';
 
@@ -526,6 +528,13 @@ async function boot(): Promise<void> {
   const stampAt = (tool: ToolId, x: number, z: number, angle: number): void => {
     const stamp: BrushStamp = createBrushStamp(tool, angle, brushSettings);
     sandField.applyBrush(x, z, stamp);
+  };
+
+  /** Presses an object's footprint into the sand as one undoable basin stamp. */
+  const pressSand = (x: number, z: number, footprint: number, strength = 1): void => {
+    sandField.beginStroke();
+    sandField.applyBrush(x, z, createObjectDepression(footprint, strength));
+    sandField.endStroke();
   };
 
   const updateHoverRing = (ev: PointerEvent): void => {
@@ -768,6 +777,19 @@ async function boot(): Promise<void> {
       const v = new THREE.Vector3(x, y, z).project(camera);
       const rect = canvas.getBoundingClientRect();
       return { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (-v.y * 0.5 + 0.5) * rect.height };
+    },
+    pressSand,
+    getBrushInfo: () => {
+      const stamp = createBrushStamp(activeTool, 0, brushSettings);
+      return {
+        tool: activeTool,
+        radius: Number(stamp.radius.toFixed(4)),
+        depth: stamp.depth,
+        tines: stamp.tines,
+        spacing: stamp.spacing,
+        pattern: stamp.pattern,
+        mode: stamp.mode,
+      };
     },
   };
   window.__zen = debug;

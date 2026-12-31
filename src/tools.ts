@@ -106,6 +106,23 @@ export function stampSpacingFor(tool: ToolId, settings: BrushSettings): number {
 }
 
 /**
+ * Sand depression pressed in around an object's footprint: a smooth bowl with a
+ * low displaced rim (BrushStamp mode 'groove', pattern 'basin'). Used by Build
+ * Mode on placement and after a move drag.
+ */
+export function createObjectDepression(footprintRadius: number, strength = 1): BrushStamp {
+  const footprint = clamp(footprintRadius, 0.05, 0.55);
+  const depth = clamp(0.0032 + footprint * 0.027, 0.004, 0.0125) * clamp(strength, 0.2, 1.5);
+  return {
+    radius: clamp(footprint * 1.42 + 0.018, 0.07, 0.8),
+    depth,
+    mode: 'groove',
+    pattern: 'basin',
+    angle: 0,
+  };
+}
+
+/**
  * Turns the active tool plus UI settings and stroke direction into a BrushStamp.
  * Every tool feeds SandField.applyBrush through this single path.
  */

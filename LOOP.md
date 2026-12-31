@@ -64,7 +64,29 @@ _In progress — final summary will be written after Phase 6._
 
 ## Phase 2 — Remaining 4 tools + pattern stamps + sand-under-object depression
 
-_Pending._
+**Delivered**
+- All six tools are now live in the toolbar and on hotkeys 1–6:
+  - `1` Wooden Rake — parallel tine grooves, 18–56 mm spacing, 4–12 tines by tool width.
+  - `2` Round Rake — single click stamps concentric rings around the clicked point (ring spacing = tine spacing, radius 13–31 cm by tool width).
+  - `3` Smoothing Rake — levels sand back towards the base plane.
+  - `4` Stick — single freehand groove with small raised shoulders, follows drag direction.
+  - `5` Mound — raises a smooth hill from overlapping raise stamps.
+  - `6` Pattern Stamp — single click stamps Wave, Spiral or Straight Lines; preset segmented control appears in tool options only for this tool, spacing uses the tine-spacing slider.
+- `tools.ts`: `createObjectDepression(footprintRadius, strength)` returns a `BrushStamp` (`mode: 'groove'`, `pattern: 'basin'`): a smooth bowl with a low displaced rim sized from the object's footprint. `main.ts` exposes `pressSand(x, z, footprint, strength)` which wraps it in one undo group; Build Mode will call this on placement and after move drags.
+- Sand engine basin/rings/wave/spiral/line patterns were already implemented in `phase 1`; Phase 2 wires all UI, exposes brush info debug hook, and validates them.
+- Brush cursor ring updates radius for every tool/setting; contextual option rows hide irrelevant controls.
+
+**Decisions**
+- **D010 — Round Rake and Pattern Stamp are single-click stamps.** Dragging continuously with a ring/pattern brush would smear overlapping medallions; a click gives a crisp, deliberate imprint. Wooden rake, stick, mound and smoothing rake stay continuous drag tools.
+- **D011 — Pattern presets are circular medallions.** Wave is a sinusoidal set of grooves (tilted 0.24 rad, 5.2× spacing wavelength, 0.62× spacing amplitude), Spiral is an Archimedean spiral with radial spacing = tine spacing, Lines is full-width parallel grooves across the disc. All are carved as real relief, not decals, and fade cleanly at the disc edge.
+- **D012 — Depression depth scales with footprint.** `depth = clamp(3.2 mm + footprint × 27 mm, 4 mm, 12.5 mm)` and bowl radius `footprint × 1.42 + 18 mm`; a large rock presses ≈10 mm, a small one ≈6 mm. Basin stamps also displace a rim outside the footprint.
+
+**Gate**
+- `npm run build` — PASS.
+- `npm run selftest` — PASS, 32/32 checks. New tool checks: six toolbar buttons; hotkeys 2/4/5/6; pattern control visibility; tine spacing 32→50→20 mm changes radius 0.136→0.212→0.085 m; round rake alternates 8 groove/ridge bands (−5.5 mm / +1.1 mm); stick groove −6.8 mm; mound peak +9.2 mm; Wave/Spiral/Lines produce three distinct carved heightfields (−5.8 mm each); footprint stamp lowers centre 6.4 mm and raises rim +2.7 mm; undo restores exact serialization.
+
+**Notes / follow-ups**
+- Phase 2 visual screenshot through agent-browser mouse calls failed because PowerShell parsed the nested debug JSON coordinates as nulls; tool rendering will be verified in the Phase 5 screenshot pass via Playwright helpers (selftest already proves the carved heightfields).
 
 ## Phase 3 — Build Mode + full object library
 
