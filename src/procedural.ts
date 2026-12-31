@@ -858,3 +858,144 @@ export function createSoftGlowTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Cherry-blossom cluster card texture (256x256 RGBA, transparent background): a ragged
+ * organic silhouette of small 5-petal blossoms/rosettes + buds + a few sage leaves, in
+ * pastel pinks (#e8b4c4/#f3d3dc/#f7e6e2/#dfa2b6 — no pure black/white) with sage
+ * (#7f9a6c). Cluster content fills ~75-85% of the card, leaving irregular alpha
+ * edges/notches; every shape is painted opaque (alpha 255) so alphaTest 0.35 cuts the
+ * transparent gaps into a soft organic fringe. Deterministic via mulberry32(seed);
+ * pure procedural canvas drawing — nothing downloaded, no new dependency.
+ */
+export function createBlossomClusterTexture(seed = 404): THREE.CanvasTexture {
+  const W = 256;
+  const H = 256;
+  const [canvas, ctx] = makeCanvas(W, H);
+  ctx.clearRect(0, 0, W, H); // transparent background, alpha kept
+  const rnd = mulberry32(seed);
+  const petals = ['#e8b4c4', '#f3d3dc', '#f7e6e2', '#dfa2b6'];
+  const sage = '#7f9a6c';
+  // Compact irregular cluster masses grouped inside the central 75% of the card so the
+  // blended alpha silhouette reads as a full blossom cluster (not stray dots).
+  const centres: [number, number][] = [
+    [W * 0.32, H * 0.3],
+    [W * 0.52, H * 0.24],
+    [W * 0.7, H * 0.38],
+    [W * 0.28, H * 0.56],
+    [W * 0.5, H * 0.52],
+    [W * 0.7, H * 0.68],
+    [W * 0.4, H * 0.76],
+  ];
+  for (let c = 0; c < centres.length; c++) {
+    const [cx, cy] = centres[c];
+    // 6-9 overlapping rosettes per cluster mass.
+    const rosettes = 6 + Math.floor(rnd() * 4);
+    for (let r = 0; r < rosettes; r++) {
+      const ra = rnd() * Math.PI * 2;
+      const rr = r === 0 ? 0 : 8 + rnd() * 24;
+      const rx = cx + Math.cos(ra) * rr;
+      const ry = cy + Math.sin(ra) * rr;
+      const baseR = 6 + rnd() * 5;
+      const n = 5 + Math.floor(rnd() * 2);
+      for (let i = 0; i < n; i++) {
+        if (rnd() < 0.12) continue; // small notch for ragged natural edge
+        const a = (i / n) * Math.PI * 2 + rnd() * 0.35;
+        const px = rx + Math.cos(a) * baseR * (0.9 + rnd() * 0.35);
+        const py = ry + Math.sin(a) * baseR * (0.9 + rnd() * 0.35);
+        const pr = baseR * (0.62 + rnd() * 0.4);
+        ctx.fillStyle = petals[Math.floor(rnd() * petals.length)];
+        ctx.beginPath();
+        ctx.ellipse(px, py, pr * (0.9 + rnd() * 0.3), pr * (0.82 + rnd() * 0.25), rnd() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#dfa2b6';
+      ctx.beginPath();
+      ctx.arc(rx, ry, baseR * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // A couple of sage leaves tucked under each mass.
+    for (let l = 0; l < 2; l++) {
+      const la = rnd() * Math.PI * 2;
+      const lx = cx + Math.cos(la) * (18 + rnd() * 16);
+      const ly = cy + Math.sin(la) * (16 + rnd() * 14);
+      ctx.fillStyle = sage;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 11 + rnd() * 8, 4.5 + rnd() * 3, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return finishTexture(canvas, { srgb: true, wrap: false, repeat: [1, 1] });
+}
+
+/**
+ * Pine cluster card texture (256x256 RGBA, transparent background): ragged organic
+ * needle-fan sprays — many short needle strokes (1-2 px wide, 12-26 px long) fanning
+ * from 18-26 cluster nodes across the canvas, in pine/sage greens (#3e5c3a/#4c6d45/
+ * #55784e/#466340 — no pure black/white) with a few thin brown twig strokes (#5a4230).
+ * Deterministic via mulberry32(seed); dense but irregular ragged alpha silhouette,
+ * pure procedural canvas drawing — nothing downloaded, no new dependency.
+ */
+export function createPineClusterTexture(seed = 707): THREE.CanvasTexture {
+  const W = 256;
+  const H = 256;
+  const [canvas, ctx] = makeCanvas(W, H);
+  ctx.clearRect(0, 0, W, H); // transparent background, alpha kept
+  const rnd = mulberry32(seed);
+  const greens = ['#3e5c3a', '#4c6d45', '#55784e', '#466340'];
+  const twig = '#5a4230';
+  // Seven overlapping pine pad clusters filling the central 78% so the ragged alpha
+  // silhouette reads as dense layered needle sprays rather than scattered confetti.
+  const centres: [number, number][] = [
+    [W * 0.3, H * 0.28],
+    [W * 0.52, H * 0.22],
+    [W * 0.72, H * 0.36],
+    [W * 0.27, H * 0.55],
+    [W * 0.5, H * 0.5],
+    [W * 0.7, H * 0.68],
+    [W * 0.42, H * 0.76],
+  ];
+  for (let c = 0; c < centres.length; c++) {
+    const [cx, cy] = centres[c];
+    // Twig skeleton under each pad.
+    ctx.strokeStyle = twig;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 12, cy + 8);
+    ctx.lineTo(cx + 8, cy - 4);
+    ctx.stroke();
+    // 2-3 dense sub-fans per pad, each radiating many needles around the pad edge.
+    const fans = 2 + Math.floor(rnd() * 2);
+    for (let f = 0; f < fans; f++) {
+      const fa = (f / fans) * Math.PI * 2 + rnd() * 0.8;
+      const fx = cx + Math.cos(fa) * (4 + rnd() * 10);
+      const fy = cy + Math.sin(fa) * (4 + rnd() * 8);
+      const baseAngle = rnd() * Math.PI * 2;
+      const needles = 28 + Math.floor(rnd() * 14);
+      ctx.strokeStyle = greens[Math.floor(rnd() * greens.length)];
+      ctx.lineWidth = 1.2 + rnd() * 0.9;
+      for (let j = 0; j < needles; j++) {
+        if (rnd() < 0.1) continue; // ragged edge notch
+        const spread = (rnd() - 0.5) * 2.3;
+        const a = baseAngle + spread;
+        const len = 14 + rnd() * 18;
+        ctx.beginPath();
+        ctx.moveTo(fx + Math.cos(a) * 2, fy + Math.sin(a) * 2);
+        ctx.lineTo(fx + Math.cos(a) * len, fy + Math.sin(a) * len);
+        ctx.stroke();
+      }
+      // Short dense core needles fill the pad center so there are no hollow gaps.
+      ctx.strokeStyle = greens[(f + 1) % greens.length];
+      ctx.lineWidth = 1.5;
+      for (let k = 0; k < 18; k++) {
+        const a = rnd() * Math.PI * 2;
+        const len = 5 + rnd() * 9;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + Math.cos(a) * len, fy + Math.sin(a) * len);
+        ctx.stroke();
+      }
+    }
+  }
+  return finishTexture(canvas, { srgb: true, wrap: false, repeat: [1, 1] });
+}

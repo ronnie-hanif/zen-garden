@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createSoftGlowTexture, mulberry32 } from './procedural';
+import { createSoftGlowTexture, createBlossomClusterTexture, createPineClusterTexture, mulberry32 } from './procedural';
 import type { LightingPreset } from './lighting';
 
 type LayerKey = 'near' | 'mid' | 'far';
@@ -217,7 +217,8 @@ interface BranchBuild {
 /**
  * One overhanging branch entering from outside the back-right corner of the tray.
  * Real-world scale: main bough ~1.7 m long, 2.2 cm thick at the root; foliage clusters
- * sit 1.4–2.0 m above the ground and reach ~0.35 m over the tray's back-right corner.
+ * sit 1.4–2.0 m above the ground, ~0.24–0.42 m in span, and reach ~0.35 m over the
+ * tray's back-right corner.
  * Only the bough, twigs and foliage cast shadows (dappled shade through the gaps).
  */
 function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
@@ -329,91 +330,53 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
     [1.58, 1.48, 0.0],
   ];
 
-  if (kind === 'blossom') {
-    // Cherry blossom: many small rosettes (icosahedra) in petal pink / blush / cream.
-    const perCluster = 12;
-    const total = anchors.length * perCluster;
-    // 3.8 cm diameter blossom rosette (0.019 m radius, low-poly icosahedron).
-    const petalGeo = new THREE.IcosahedronGeometry(0.019, 0);
-    const mat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.82,
-      metalness: 0,
-      emissive: '#e8b4c4',
-      emissiveIntensity: 0.08,
-    });
-    const inst = new THREE.InstancedMesh(petalGeo, mat, total);
-    inst.castShadow = true;
-    inst.receiveShadow = false;
-    inst.name = 'blossom-petals';
-    const dummy = new THREE.Object3D();
-    const palette = [new THREE.Color('#e8b4c4'), new THREE.Color('#f3d3dc'), new THREE.Color('#f7e6e2'), new THREE.Color('#dfa2b6')];
-    let idx = 0;
-    for (const [ax, ay, az] of anchors) {
-      for (let i = 0; i < perCluster; i++) {
-        const r = 0.02 + rnd() * 0.11;
-        const a = rnd() * Math.PI * 2;
-        const b = (rnd() - 0.5) * 1.5;
-        dummy.position.set(ax + Math.cos(a) * r, ay + Math.sin(b) * r * 0.6 - 0.015, az + Math.sin(a) * r);
-        dummy.rotation.set(rnd() * 3.1, rnd() * 3.1, rnd() * 3.1);
-        const s = 0.7 + rnd() * 0.65;
-        dummy.scale.set(s, s * 0.6, s);
-        dummy.updateMatrix();
-        inst.setMatrixAt(idx, dummy.matrix);
-        inst.setColorAt(idx, palette[Math.floor(rnd() * palette.length)]);
-        idx++;
-      }
+  // Foliage: crossed 3-plane alpha cards — one merged geometry made of three
+  // PlaneGeometry(1,1) planes (one horizontal rotateX(-PI/2), two vertical
+  // rotateY(0) / rotateY(PI/2)), so a cluster reads from any framing angle without
+  // solid circle/pancake pads or solid icosahedron petals/leaves. The procedural
+  // alpha map (alphaTest 0.35) cuts the transparent gaps into a ragged organic
+  // silhouette; the material carries the cluster colour, so no instance colours.
+  // Real-world scale: cluster card span ~0.24–0.42 m at scale 1.0 (0.24–0.42 m across);
+  // 2 cards per anchor — 12 anchors x 2 = 24 cards per kind ('blossom-clusters' / 'pine-clusters').
+  const card = mergeGeometries(
+    [
+      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new THREE.PlaneGeometry(1, 1).rotateY(0),
+      new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2),
+    ],
+    false,
+  )!;
+  const mat = new THREE.MeshStandardMaterial({
+    map: kind === 'blossom' ? createBlossomClusterTexture(404) : createPineClusterTexture(707),
+    alphaTest: 0.35,
+    side: THREE.DoubleSide,
+    roughness: 0.88,
+    metalness: 0,
+    transparent: false,
+  });
+  const total = anchors.length * 2; // 12 anchors x 2 cards = 24 cards per kind
+  const inst = new THREE.InstancedMesh(card, mat, total);
+  inst.castShadow = true;
+  inst.receiveShadow = false;
+  inst.name = kind === 'blossom' ? 'blossom-clusters' : 'pine-clusters';
+  const dummy = new THREE.Object3D();
+  let idx = 0;
+  for (const [ax, ay, az] of anchors) {
+    for (let i = 0; i < 2; i++) {
+      // Small random offset from the anchor (~0.12–0.28 m), random yaw/tilt.
+      const ox = (rnd() - 0.5) * 0.28;
+      const oy = (rnd() - 0.5) * 0.12 - 0.04; // slight droop below the anchor
+      const oz = (rnd() - 0.5) * 0.28;
+      dummy.position.set(ax + ox, ay + oy, az + oz);
+      dummy.rotation.set((rnd() - 0.5) * 0.6, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.5);
+      const s = 0.24 + rnd() * 0.18; // cluster span ~0.24–0.42 m
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx++, dummy.matrix);
     }
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    group.add(inst);
-    // A few tiny soft leaves for contrast — 3 cm diameter (0.015 m radius).
-    const leafGeo = new THREE.IcosahedronGeometry(0.015, 0);
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#7f9a6c', roughness: 0.9, metalness: 0 });
-    const leaves = new THREE.InstancedMesh(leafGeo, leafMat, anchors.length * 2);
-    leaves.castShadow = true;
-    let li = 0;
-    for (const [ax, ay, az] of anchors) {
-      for (let i = 0; i < 2; i++) {
-        dummy.position.set(ax + (rnd() - 0.5) * 0.2, ay + (rnd() - 0.5) * 0.09 - 0.035, az + (rnd() - 0.5) * 0.2);
-        dummy.rotation.set(rnd() * 3.1, rnd() * 3.1, rnd() * 3.1);
-        dummy.scale.set(1, 0.45, 0.7);
-        dummy.updateMatrix();
-        leaves.setMatrixAt(li++, dummy.matrix);
-      }
-    }
-    leaves.instanceMatrix.needsUpdate = true;
-    group.add(leaves);
-  } else {
-    // Pine: flat layered needle pads (squashed icosahedra) in sage/pine greens.
-    const perCluster = 4;
-    const total = anchors.length * perCluster;
-    // 12.4 cm diameter pine needle pad (0.062 m radius, flattened icosahedron).
-    const padGeo = new THREE.IcosahedronGeometry(0.062, 1);
-    const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.94, metalness: 0 });
-    const inst = new THREE.InstancedMesh(padGeo, mat, total);
-    inst.castShadow = true;
-    inst.receiveShadow = false;
-    inst.name = 'pine-pads';
-    const dummy = new THREE.Object3D();
-    const palette = [new THREE.Color('#3e5c3a'), new THREE.Color('#4c6d45'), new THREE.Color('#55784e'), new THREE.Color('#466340')];
-    let idx = 0;
-    for (const [ax, ay, az] of anchors) {
-      for (let i = 0; i < perCluster; i++) {
-        dummy.position.set(ax + (rnd() - 0.5) * 0.17, ay + (rnd() - 0.5) * 0.06 - 0.015, az + (rnd() - 0.5) * 0.17);
-        dummy.rotation.set(0, rnd() * 3.1, 0);
-        const s = 0.72 + rnd() * 0.62;
-        dummy.scale.set(s * 1.3, s * 0.4, s * 1.05);
-        dummy.updateMatrix();
-        inst.setMatrixAt(idx, dummy.matrix);
-        inst.setColorAt(idx, palette[Math.floor(rnd() * palette.length)]);
-        idx++;
-      }
-    }
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    group.add(inst);
   }
+  inst.instanceMatrix.needsUpdate = true;
+  group.add(inst);
   return { group, kind };
 }
 

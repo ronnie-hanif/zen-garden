@@ -152,6 +152,7 @@ const closeups = [
   ['closeup-rock', [-0.52, 0.36, 0.08, -0.98, 0.18, -0.20]],
   ['closeup-moss', [-0.30, 0.24, -0.34, -0.50, 0.12, -0.55]],
   ['closeup-sand', [0.42, 0.32, 0.22, 0.30, 0.09, 0.0]],
+  ['closeup-branch', [2.35, 1.9, 0.55, 1.55, 1.5, -0.5]],
 ];
 for (const [name, cam] of closeups) {
   await resizeCam(...cam);
