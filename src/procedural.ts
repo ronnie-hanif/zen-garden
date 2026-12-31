@@ -281,6 +281,24 @@ export function createMossAlphaTexture(seed = 11): THREE.CanvasTexture {
 }
 
 /**
+ * Soft radial contact-shadow plane for moss cushions: warm dark (never pure black)
+ * opaque core fading to transparent fringe so thin moss reads grounded on the sand.
+ */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const S = 128;
+  const [canvas, ctx] = makeCanvas(S, S);
+  const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(30, 24, 18, 0.86)');
+  g.addColorStop(0.46, 'rgba(30, 24, 18, 0.78)');
+  g.addColorStop(0.72, 'rgba(34, 27, 21, 0.5)');
+  g.addColorStop(0.88, 'rgba(38, 30, 23, 0.18)');
+  g.addColorStop(1, 'rgba(38, 30, 23, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  return finishTexture(canvas, { srgb: true, wrap: false, repeat: [1, 1] });
+}
+
+/**
  * Large ground-clearing texture: a soft clearing around the tray that falls off
  * radially into the surrounding ground/backdrop colour (no hard plane edge in Low Angle).
  * Mapped once over the ground plane (clamp to edge).
@@ -723,24 +741,39 @@ export function createMossTextures(seed = 11): StoneTextures {
       const n1 = tileFbm(u, v, 5, 4, seed);
       const n2 = tileFbm(u, v, 18, 3, seed + 31);
       const tuft = hash2(x, y, seed + 5);
-      const t = clamp01(n1 * 0.65 + n2 * 0.45 + (tuft - 0.5) * 0.25);
-      const r = lerp(88, 124, t);
-      const g = lerp(116, 148, t);
-      const b = lerp(63, 88, t);
+      // Structured cushion clumps instead of per-pixel salt-and-pepper: two scales of
+      // smooth tuft noise make rounded moss bumps that catch the normal map / light.
+      const clumpA = tileNoise(u * 22, v * 22, 22, seed + 5);
+      const clumpB = tileNoise(u * 40, v * 40, 40, seed + 9);
+      const clump = Math.pow(clamp01(clumpA * 0.64 + clumpB * 0.36), 1.45);
+      const t = clamp01(n1 * 0.46 + n2 * 0.24 + clump * 0.34 + (tuft - 0.5) * 0.12);
+      // ART SPEC moss palette: #5f7a45 (95,122,69) -> #74905a (116,144,90).
+      let r = lerp(95, 116, t);
+      let g = lerp(122, 144, t);
+      let b = lerp(69, 90, t);
+      // Darken damp crevices between clumps, lift the fuzzy tips slightly.
+      const crev = clamp01(1 - clump * 1.55);
+      r = lerp(r, 73, crev * 0.28);
+      g = lerp(g, 94, crev * 0.28);
+      b = lerp(b, 52, crev * 0.28);
+      const tip = smoothstep(0.62, 0.95, clump);
+      r += tip * 8;
+      g += tip * 10;
+      b += tip * 7;
       const p = i * 4;
-      imgA.data[p] = r;
-      imgA.data[p + 1] = g;
-      imgA.data[p + 2] = b;
+      imgA.data[p] = clamp01(r / 255) * 255;
+      imgA.data[p + 1] = clamp01(g / 255) * 255;
+      imgA.data[p + 2] = clamp01(b / 255) * 255;
       imgA.data[p + 3] = 255;
-      heights[i] = n2 * 0.7 + tuft * 0.45;
+      heights[i] = clump * 0.9 + n2 * 0.32 + n1 * 0.12 + tuft * 0.18;
     }
   }
   const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 2.6;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 2.6;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 4.2;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 4.2;
       let nx = -dx;
       let ny = dy;
       let nz = 1;
@@ -753,7 +786,7 @@ export function createMossTextures(seed = 11): StoneTextures {
       imgN.data[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
       imgN.data[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
       imgN.data[p + 3] = 255;
-      const rv = Math.round(clamp01(0.9 + (hash2(x, y, seed + 8) - 0.5) * 0.12) * 255);
+      const rv = Math.round(clamp01(0.84 + (hash2(x, y, seed + 8) - 0.5) * 0.18 + (clamp01(heights[i] - 0.4) - 0.35) * 0.12) * 255);
       imgR.data[p] = rv;
       imgR.data[p + 1] = rv;
       imgR.data[p + 2] = rv;
