@@ -728,3 +728,33 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Build:** `npm run build` - **PASS** (`tsc --noEmit` clean, 23 modules, CSS 21.91 kB, JS 724.13 kB + lazy `three.webgpu` 633.83 kB).
 - **Selftest (final, full ALL):** `npm run selftest` - **PASS, 114/114 checks** (113 prior + 1 new). New case: `[PASS] Arched-bridge max-scale depression: basin radius ≈ 0.7728 m, centre ≈ 8 mm — centre drop 8.65 mm, changed radius 0.771 m (expected 0.773 m), 20203 samples`. Idle 100 FPS / continuous raking 100 FPS; zero console errors across WebGPU auto + forced-WebGL paths.
 - **Pair-cycle outcome:** fix verified end-to-end: basin stamps up to 0.95 m, non-basin cap remains 0.6 m, new selftest passes at 114/114 and demonstrably fails when the cap is reverted to 0.6. 2 delegations logged for this cycle (writer + reviewer; max 2 concurrent respected; reviewer started after writer completed), no retries beyond the coder's one internal cleanup fix, no LOCAL UNAVAILABLE.
+
+---
+
+## 30-LOOP PROGRAM RESUME - Block B (M18-M20)
+
+### M18 - TARGET (written before checks/code)
+- **Loop:** M18 (Block B, materials/world validation: overhanging branch + dappled shade).
+- **One check:** verify the procedural overhanging branch switches to cherry blossom under Morning/Golden Hour and pine under Noon/Moonlit, reaches over the back-right tray corner, and casts real dappled shade on the tray; fix only if the branch is missing, wrong kind per preset, outside the corner, or casts no dappled shade.
+- **Measurable check:** build PASS; `npm run selftest` **114/114**; loop-shot `branch` screenshots (`m18-branch-reset-morning.png`, `m18-branch-top-morning.png`) show blossom branch + shade; M17 Noon/Moonlit low shots show pine branch; FPS >= 55; zero console errors.
+- **Pair requirement (Block B):** run @strata-coder + @strata-reviewer in one parallel read-only pair cycle before GPU checks (gates only while subagents are idle).
+
+#### Block B pair cycle - D5 / D6 (invoked together in ONE parallel block; read-only, disjoint scopes)
+
+- **D5 - `@strata-coder` (read-only audit of `src/world.ts`):** session `ses_d3301f0acffebGlNcwVZaXorQt`, completed. Task: audit branch kind/shadow flags/geometry, overhang corner, 3 silhouette layers, `info()` accuracy, Rule 9 metre comments against M18/M19 contract. **Result: ISSUES FOUND - comment/contract only, no active runtime bugs.**
+  - Medium: Rule 9 metre comments missing at L199 petal geometry, L233 leaf geometry, L253 pine pad geometry, L92 conifer scaled dimensions, L97 pavilion width, L320 sun-halo scale, L346 halo distance.
+  - Low: L291 comment claimed nearest silhouette edge > 11 m while rings start at 20 m (suggested changing to >= 20 m) - **main rejected this suggestion**: ring centres start at 20 m but hill extents reach inward up to ~5.5 m, so nearest actual silhouette edge is ~14.5 m > 11 m; original comment is conservative and correct.
+  - Low dormant: if `scene.userData.glow`/`sunPosition` were undefined the halo would render at origin; `applyLighting` always sets them before `world.update` (main.ts L281/L285) - no active failure.
+  - Verified correct: branch kind L333, visibility L334-335, lowering L302-303, shadow casters L112/L208/L236/L256, silhouettes off L52, 51 meshes / 3 layers / fog / glow, PRNG distribution and one pavilion confirmed (earlier degeneracy claim retracted as repro error).
+  - Explicit no edits, no builds/selftests.
+- **D6 - `@strata-reviewer` (read-only audit of `src/lighting.ts` + `scripts/loop-shot.mjs` branch/fog cases):** session `ses_d3301f0abffeVAp9Be66sfwX93`, completed. Task: audit lighting presets/fog/haze/glow/palettes and branch/fog screenshot harness against M18/M19. **Result: VERDICT PASS** - no correctness bugs, contract violations, silent runtime failures, or over-claims.
+  - Verified: `applyLighting` L190-223 sets fog, backdrop, exposure, ground/world/glow/sunPosition; ensureRig L107-148 shadow camera ±3.1/±2.8 covers tray+branch; backdrop cache L157-183; `lanternGlow` L226-228 values 1.0/0.85/0.55/0.35; no pure black/white; fog near/far 9/56 (moonlit 8/52) matches horizon; fog/ground horizon color shared.
+  - Harness: `branch` L493-509 captures Morning reset/top (no branch-specific JSON metrics - evidence-only note); `fog` L527-542 emits fog/world metrics for morning/noon/moonlit; matches M17 metrics. Minor dead fallback `CONFIG[preset] ?? CONFIG.noon` L191 under strict TS; doc comment L6-8 "near-right" vs actual back-right (main fixed comment).
+  - Explicit no edits, no builds/selftests.
+- **Main-agent verification of D5/D6:** read both reports and re-checked `src/world.ts` / `src/lighting.ts` / `scripts/loop-shot.mjs` cited lines. Confirmed Rule 9 gaps real; applied **comment-only self-done fixes** in `src/world.ts` (metre comments at petal/leaf/pad/conifer/pavilion/sun-halo/halo distance; corrected doc comment to back-right; left L291 unchanged as accurate). `SELF-DONE: comment-only Rule 9 fixes after pair audit, no behavior change`. Both subagents made zero edits; gates ran only after both went idle.
+
+### M18 - PASS: Overhanging blossom/pine branch casts dappled shade on the tray corner
+- **Screenshots:** `screenshots/m18-branch-reset-morning.png` (Morning, Reset View, hero garden) - cherry-blossom branch enters from outside the back-right corner, pink blossom clusters overhang the tray edge; visible soft dappled shade falls across the right side of the tray; petals drift. `screenshots/m18-branch-top-morning.png` (Morning, Top-Down, clean 3D) - branch/branch shadow crosses the right tray corner near lantern/basin, dappled gaps in shade visible; blossom clusters and scattered petals frame right edge. No visual defects; preset kind verified by selftest (morning/golden blossom, noon/moonlit pine; M17 Noon/Moonlit low shots show pine branch).
+- **Metrics (loop-shot JSON):** `label=m18`, `shot=branch`, `files=m18-branch-reset-morning.png, m18-branch-top-morning.png`, `startFps=93.8`, `idleFps=94.9`, `errors=[]`; selftest world check: 51 silhouettes / 3 layers, branch mapping `morning:blossom, noon:pine, golden:blossom, moonlit:pine`, glow/fog true.
+- **Gate:** `npm run build` PASS (after comment-only world.ts edits); `npm run selftest` **114/114** (Idle 94.5 FPS, raking 95.4 FPS).
+- **Verdict:** PASS. Comment-only Rule 9 fixes applied; no runtime behavior changed.

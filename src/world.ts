@@ -3,7 +3,7 @@
  *
  *  - Distant garden silhouettes (hills, hedges, conifers, a pagoda-roof hint) in three
  *    depth layers, flat-shaded and faded by the preset's fog into the backdrop horizon.
- *  - One overhanging procedural branch anchored outside the near-right corner of the tray:
+ *  - One overhanging procedural branch anchored outside the back-right corner of the tray:
  *    cherry blossom for Morning / Golden Hour, pine for Noon / Moonlit. It casts dappled
  *    shade across the tray corner through the real sun shadow map.
  *  - Soft additive sun/moon halo sprite (faked highlight bloom; no post-processing).
@@ -89,12 +89,12 @@ function buildSilhouetteLayer(
       const s = 1.0 + rnd() * 1.3;
       group.add(silhouetteMesh(blob, material, x, s * 0.7, z, s * 1.35, s, s * 1.15));
     } else if (kind < 0.9) {
-      // Tall conifer silhouette (cone, unit radius 1 / height 1).
+      // Tall conifer silhouette: 2.4-5.4 m tall, 0.55-1.1 m wide (cone scaled from unit geometry).
       const h = 2.4 + rnd() * 3.0;
       const w = 0.55 + rnd() * 0.55;
       group.add(silhouetteMesh(cone, material, x, h * 0.5, z, w, h, w));
     } else {
-      // Far-off pavilion / pagoda-roof hint: a broad roof over a darker blob base.
+      // Far-off pavilion / pagoda-roof hint: a 1.2-2.2 m wide roof over a darker blob base.
       const w = 1.2 + rnd() * 1.0;
       group.add(silhouetteMesh(blob, material, x, w * 0.34, z, w * 0.72, w * 0.52, w * 0.72));
       group.add(silhouetteMesh(roof, material, x, w * 0.92, z, w * 0.95, w * 0.46, w * 0.95));
@@ -196,6 +196,7 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
     // Cherry blossom: many small rosettes (icosahedra) in petal pink / blush / cream.
     const perCluster = 12;
     const total = anchors.length * perCluster;
+    // 3.8 cm diameter blossom rosette (0.019 m radius, low-poly icosahedron).
     const petalGeo = new THREE.IcosahedronGeometry(0.019, 0);
     const mat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
@@ -229,7 +230,7 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     group.add(inst);
-    // A few tiny soft leaves for contrast.
+    // A few tiny soft leaves for contrast — 3 cm diameter (0.015 m radius).
     const leafGeo = new THREE.IcosahedronGeometry(0.015, 0);
     const leafMat = new THREE.MeshStandardMaterial({ color: '#7f9a6c', roughness: 0.9, metalness: 0 });
     const leaves = new THREE.InstancedMesh(leafGeo, leafMat, anchors.length * 2);
@@ -250,6 +251,7 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
     // Pine: flat layered needle pads (squashed icosahedra) in sage/pine greens.
     const perCluster = 4;
     const total = anchors.length * perCluster;
+    // 12.4 cm diameter pine needle pad (0.062 m radius, flattened icosahedron).
     const padGeo = new THREE.IcosahedronGeometry(0.062, 1);
     const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.94, metalness: 0 });
     const inst = new THREE.InstancedMesh(padGeo, mat, total);
@@ -317,6 +319,7 @@ export function createWorldDressing(scene: THREE.Scene): WorldDressing {
   });
   const sunGlow = new THREE.Sprite(glowMat);
   sunGlow.name = 'sun-halo';
+  // 16 m additive sun/moon halo sprite (fake bloom).
   sunGlow.scale.set(16, 16, 1);
   root.add(sunGlow);
 
@@ -343,6 +346,7 @@ export function createWorldDressing(scene: THREE.Scene): WorldDressing {
     }
     if (sunPos) {
       const dir = new THREE.Vector3(sunPos[0], sunPos[1], sunPos[2]).normalize();
+      // Place the 16 m halo 34 m along the key-light direction.
       sunGlow.position.copy(dir.multiplyScalar(34));
     }
     sunGlow.visible = currentGlow;
