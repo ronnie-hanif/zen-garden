@@ -1,0 +1,30 @@
+{
+  "name": "zen_garden",
+  "version": "1.0.0",
+  "description": "A calm, tactile zen sand garden you can rake, build and save.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "selftest": "node scripts/selftest.mjs"
+  },
+  "keywords": [
+    "zen",
+    "garden",
+    "threejs",
+    "webgpu"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

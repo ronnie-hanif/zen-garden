@@ -1,0 +1,482 @@
+import * as THREE from 'three';
+
+/** Deterministic PRNG so every procedural texture/model is stable between sessions. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash2(ix: number, iy: number, seed: number): number {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+const smooth = (t: number): number => t * t * (3 - 2 * t);
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/** Tileable value noise. x/y are in lattice units; period is the lattice wrap size. */
+export function tileNoise(x: number, y: number, period: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = smooth(x - ix);
+  const fy = smooth(y - iy);
+  const p = Math.max(1, Math.round(period));
+  const x0 = ((ix % p) + p) % p;
+  const y0 = ((iy % p) + p) % p;
+  const x1 = (x0 + 1) % p;
+  const y1 = (y0 + 1) % p;
+  const a = hash2(x0, y0, seed);
+  const b = hash2(x1, y0, seed);
+  const c = hash2(x0, y1, seed);
+  const d = hash2(x1, y1, seed);
+  return lerp(lerp(a, b, fx), lerp(c, d, fx), fy);
+}
+
+/** Tileable fractal noise over u,v in [0,1). */
+export function tileFbm(u: number, v: number, basePeriod: number, octaves: number, seed: number): number {
+  let amp = 1;
+  let sum = 0;
+  let norm = 0;
+  let period = basePeriod;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * tileNoise(u * period, v * period, period, seed + o * 101);
+    norm += amp;
+    amp *= 0.5;
+    period *= 2;
+  }
+  return sum / norm;
+}
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const c = new THREE.Color(hex);
+  const srgb = c.clone().convertLinearToSRGB();
+  return [Math.round(srgb.r * 255), Math.round(srgb.g * 255), Math.round(srgb.b * 255)];
+}
+
+/** RGB hex to 0..1 linear-space triple (for vertex colours). */
+export function hexToLinear(hex: string): [number, number, number] {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b];
+}
+
+export function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable');
+  return [canvas, ctx];
+}
+
+function finishTexture(
+  canvas: HTMLCanvasElement,
+  opts: { srgb?: boolean; repeat?: [number, number]; wrap?: boolean } = {},
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = opts.wrap === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  tex.wrapT = opts.wrap === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  if (opts.repeat) tex.repeat.set(opts.repeat[0], opts.repeat[1]);
+  tex.colorSpace = opts.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface SandTextures {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+/**
+ * Procedural sand grain set: 512px albedo, tangent-space normal and roughness.
+ * Tiled 9x6 on the 3.0m x 2.0m sand bed -> ~0.65mm per texel, so individual
+ * grains resolve at a 0.3m viewing distance.
+ */
+export function createSandTextures(): SandTextures {
+  const W = 512;
+  const H = 512;
+  const [ca, ctxA] = makeCanvas(W, H);
+  const [cn, ctxN] = makeCanvas(W, H);
+  const [cr, ctxR] = makeCanvas(W, H);
+  const imgA = ctxA.createImageData(W, H);
+  const imgN = ctxN.createImageData(W, H);
+  const imgR = ctxR.createImageData(W, H);
+  const heights = new Float32Array(W * H);
+  const rough = new Float32Array(W * H);
+  const [br, bg, bb] = [217, 201, 163]; // #d9c9a3
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const u = x / W;
+      const v = y / H;
+      const medium = tileFbm(u, v, 5, 4, 31);
+      const coarse = tileFbm(u, v, 2, 3, 91);
+      const grain = hash2(x, y, 7);
+      const grain2 = hash2(x, y, 23);
+      // Sparse mineral grains: dark feldspar, pale quartz, warm iron flecks.
+      const speck = hash2(x, y, 57);
+      let r = br;
+      let g = bg;
+      let b = bb;
+      const shade = (grain - 0.5) * 26 + (medium - 0.5) * 24 + (coarse - 0.5) * 10;
+      r += shade;
+      g += shade * 0.94;
+      b += shade * 0.8;
+      if (speck < 0.045) {
+        const k = 0.72 + hash2(x, y, 58) * 0.18;
+        r *= k;
+        g *= k * 0.96;
+        b *= k * 0.88;
+      } else if (speck > 0.955) {
+        const k = 1.08 + hash2(x, y, 59) * 0.1;
+        r = Math.min(255, r * k);
+        g = Math.min(255, g * k);
+        b = Math.min(255, b * k);
+      } else if (speck > 0.935) {
+        r *= 1.04;
+        g *= 0.98;
+        b *= 0.88;
+      }
+      const p = i * 4;
+      imgA.data[p] = Math.max(0, Math.min(255, r));
+      imgA.data[p + 1] = Math.max(0, Math.min(255, g));
+      imgA.data[p + 2] = Math.max(0, Math.min(255, b));
+      imgA.data[p + 3] = 255;
+
+      // Height: crisp per-grain bumps + soft dune undulation.
+      const h = grain * 0.55 + grain2 * 0.3 + medium * 0.4 + coarse * 0.15;
+      heights[i] = h;
+      rough[i] = 0.84 + (grain2 - 0.5) * 0.14 + (medium - 0.5) * 0.08;
+    }
+  }
+
+  const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
+  const strength = 2.1;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+      // Canvas Y grows downward; tangent-space normal +Y points up (towards smaller v).
+      let nx = -dx;
+      let ny = dy;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const p = i * 4;
+      imgN.data[p] = Math.round((nx * 0.5 + 0.5) * 255);
+      imgN.data[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      imgN.data[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      imgN.data[p + 3] = 255;
+      const rv = Math.round(clamp01(rough[i]) * 255);
+      imgR.data[p] = rv;
+      imgR.data[p + 1] = rv;
+      imgR.data[p + 2] = rv;
+      imgR.data[p + 3] = 255;
+    }
+  }
+  ctxA.putImageData(imgA, 0, 0);
+  ctxN.putImageData(imgN, 0, 0);
+  ctxR.putImageData(imgR, 0, 0);
+
+  const repeat: [number, number] = [9, 6];
+  return {
+    map: finishTexture(ca, { srgb: true, repeat }),
+    normalMap: finishTexture(cn, { repeat }),
+    roughnessMap: finishTexture(cr, { repeat }),
+  };
+}
+
+export interface WoodTextures {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+/**
+ * Procedural walnut for the tray frame. Grain runs along U.
+ * Palette: #6b4a2f base with #54381f darker streaks.
+ */
+export function createWoodTextures(seed = 5): WoodTextures {
+  const W = 512;
+  const H = 128;
+  const [ca, ctxA] = makeCanvas(W, H);
+  const [cn, ctxN] = makeCanvas(W, H);
+  const [cr, ctxR] = makeCanvas(W, H);
+  const imgA = ctxA.createImageData(W, H);
+  const imgN = ctxN.createImageData(W, H);
+  const imgR = ctxR.createImageData(W, H);
+  const heights = new Float32Array(W * H);
+  const [br, bg, bb] = [107, 74, 47];
+  const [dr, dg, db] = [68, 44, 24];
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const u = x / W;
+      const v = y / H;
+      const warp = tileFbm(u, v, 3, 4, seed);
+      const fibre = tileFbm(u, v, 24, 3, seed + 41);
+      const pores = hash2(x, y, seed + 7);
+      const band = 0.5 + 0.5 * Math.sin((v * 7 + warp * 2.3 + Math.sin(u * Math.PI * 2) * 0.28) * Math.PI * 2);
+      const fine = 0.5 + 0.5 * Math.sin((v * 29 + warp * 3.2) * Math.PI * 2);
+      const dark = clamp01(band * 0.55 + (1 - fibre) * 0.4 + (fine - 0.5) * 0.22);
+      const k = Math.pow(dark, 1.4) * 0.85;
+      let r = lerp(br, dr, k);
+      let g = lerp(bg, dg, k);
+      let b = lerp(bb, db, k);
+      const light = (fibre - 0.5) * 16;
+      r += light;
+      g += light * 0.85;
+      b += light * 0.65;
+      if (pores < 0.035) {
+        r *= 0.74;
+        g *= 0.72;
+        b *= 0.68;
+      }
+      const p = i * 4;
+      imgA.data[p] = Math.max(0, Math.min(255, r));
+      imgA.data[p + 1] = Math.max(0, Math.min(255, g));
+      imgA.data[p + 2] = Math.max(0, Math.min(255, b));
+      imgA.data[p + 3] = 255;
+      heights[i] = fibre * 0.65 + band * 0.25 + (pores < 0.035 ? -0.8 : 0);
+    }
+  }
+  const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 1.5;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 2.4;
+      let nx = -dx;
+      let ny = dy;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const p = i * 4;
+      imgN.data[p] = Math.round((nx * 0.5 + 0.5) * 255);
+      imgN.data[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      imgN.data[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      imgN.data[p + 3] = 255;
+      const roughV = Math.round(clamp01(0.62 + (hash2(x, y, seed + 3) - 0.5) * 0.22) * 255);
+      imgR.data[p] = roughV;
+      imgR.data[p + 1] = roughV;
+      imgR.data[p + 2] = roughV;
+      imgR.data[p + 3] = 255;
+    }
+  }
+  ctxA.putImageData(imgA, 0, 0);
+  ctxN.putImageData(imgN, 0, 0);
+  ctxR.putImageData(imgR, 0, 0);
+  return {
+    map: finishTexture(ca, { srgb: true, repeat: [1, 1] }),
+    normalMap: finishTexture(cn, { repeat: [1, 1] }),
+    roughnessMap: finishTexture(cr, { repeat: [1, 1] }),
+  };
+}
+
+/** Subtle mottled dark warm-grey ground beyond the tray (#2e2b27). */
+export function createGroundTexture(): THREE.CanvasTexture {
+  const W = 512;
+  const H = 512;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / W;
+      const v = y / H;
+      const n = tileFbm(u, v, 4, 5, 13);
+      const fine = hash2(x, y, 19);
+      const k = 0.82 + n * 0.28 + (fine - 0.5) * 0.1;
+      const p = (y * W + x) * 4;
+      img.data[p] = Math.max(0, Math.min(255, 46 * k));
+      img.data[p + 1] = Math.max(0, Math.min(255, 43 * k));
+      img.data[p + 2] = Math.max(0, Math.min(255, 39 * k));
+      img.data[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return finishTexture(canvas, { srgb: true, repeat: [1, 1] });
+}
+
+/** Rough mineral texture set reused by stone objects. */
+export interface StoneTextures {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+/**
+ * Procedural stone: base #8a8d90 with roughness variation to #6f7276 and
+ * optional mossy tint #7d8b6a. Tileable, 512x512.
+ */
+export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
+  const W = 512;
+  const H = 512;
+  const [ca, ctxA] = makeCanvas(W, H);
+  const [cn, ctxN] = makeCanvas(W, H);
+  const [cr, ctxR] = makeCanvas(W, H);
+  const imgA = ctxA.createImageData(W, H);
+  const imgN = ctxN.createImageData(W, H);
+  const imgR = ctxR.createImageData(W, H);
+  const heights = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const u = x / W;
+      const v = y / H;
+      const n1 = tileFbm(u, v, 4, 5, seed);
+      const n2 = tileFbm(u, v, 10, 4, seed + 77);
+      const n3 = tileFbm(u, v, 32, 3, seed + 131);
+      const pore = hash2(x, y, seed + 3);
+      // Base grey blended towards darker slate in crevices.
+      const dark = clamp01((n2 - 0.42) * 1.8 + (n1 - 0.5) * 0.8);
+      let r = lerp(138, 111, dark);
+      let g = lerp(141, 114, dark);
+      let b = lerp(144, 118, dark);
+      const speck = (n3 - 0.5) * 34 + (pore - 0.5) * 16;
+      r += speck;
+      g += speck;
+      b += speck;
+      // Mossy mineral tint pooled in low-frequency patches.
+      const moss = clamp01((n1 - 0.52) * 3.2) * mossy;
+      r = lerp(r, 125, moss);
+      g = lerp(g, 139, moss);
+      b = lerp(b, 106, moss);
+      if (pore < 0.025) {
+        r *= 0.7;
+        g *= 0.7;
+        b *= 0.7;
+      }
+      const p = i * 4;
+      imgA.data[p] = Math.max(0, Math.min(255, r));
+      imgA.data[p + 1] = Math.max(0, Math.min(255, g));
+      imgA.data[p + 2] = Math.max(0, Math.min(255, b));
+      imgA.data[p + 3] = 255;
+      heights[i] = n1 * 0.5 + n2 * 0.65 + n3 * 0.35 + (pore - 0.5) * 0.18;
+    }
+  }
+  const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 3.2;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 3.2;
+      let nx = -dx;
+      let ny = dy;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const p = i * 4;
+      imgN.data[p] = Math.round((nx * 0.5 + 0.5) * 255);
+      imgN.data[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      imgN.data[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      imgN.data[p + 3] = 255;
+      const u = x / W;
+      const v = y / H;
+      const rv = clamp01(0.72 + (tileFbm(u, v, 8, 3, seed + 211) - 0.5) * 0.42 + (hash2(x, y, seed + 9) - 0.5) * 0.1);
+      imgR.data[p] = Math.round(rv * 255);
+      imgR.data[p + 1] = Math.round(rv * 255);
+      imgR.data[p + 2] = Math.round(rv * 255);
+      imgR.data[p + 3] = 255;
+    }
+  }
+  ctxA.putImageData(imgA, 0, 0);
+  ctxN.putImageData(imgN, 0, 0);
+  ctxR.putImageData(imgR, 0, 0);
+  return {
+    map: finishTexture(ca, { srgb: true, repeat: [1, 1] }),
+    normalMap: finishTexture(cn, { repeat: [1, 1] }),
+    roughnessMap: finishTexture(cr, { repeat: [1, 1] }),
+  };
+}
+
+/** Soft irregular organic material (moss / foliage) with a strong normal map. */
+export function createMossTextures(seed = 11): StoneTextures {
+  const W = 256;
+  const H = 256;
+  const [ca, ctxA] = makeCanvas(W, H);
+  const [cn, ctxN] = makeCanvas(W, H);
+  const [cr, ctxR] = makeCanvas(W, H);
+  const imgA = ctxA.createImageData(W, H);
+  const imgN = ctxN.createImageData(W, H);
+  const imgR = ctxR.createImageData(W, H);
+  const heights = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const u = x / W;
+      const v = y / H;
+      const n1 = tileFbm(u, v, 5, 4, seed);
+      const n2 = tileFbm(u, v, 18, 3, seed + 31);
+      const tuft = hash2(x, y, seed + 5);
+      const t = clamp01(n1 * 0.65 + n2 * 0.45 + (tuft - 0.5) * 0.25);
+      const r = lerp(88, 124, t);
+      const g = lerp(116, 148, t);
+      const b = lerp(63, 88, t);
+      const p = i * 4;
+      imgA.data[p] = r;
+      imgA.data[p + 1] = g;
+      imgA.data[p + 2] = b;
+      imgA.data[p + 3] = 255;
+      heights[i] = n2 * 0.7 + tuft * 0.45;
+    }
+  }
+  const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 2.6;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 2.6;
+      let nx = -dx;
+      let ny = dy;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const p = i * 4;
+      imgN.data[p] = Math.round((nx * 0.5 + 0.5) * 255);
+      imgN.data[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      imgN.data[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      imgN.data[p + 3] = 255;
+      const rv = Math.round(clamp01(0.9 + (hash2(x, y, seed + 8) - 0.5) * 0.12) * 255);
+      imgR.data[p] = rv;
+      imgR.data[p + 1] = rv;
+      imgR.data[p + 2] = rv;
+      imgR.data[p + 3] = 255;
+    }
+  }
+  ctxA.putImageData(imgA, 0, 0);
+  ctxN.putImageData(imgN, 0, 0);
+  ctxR.putImageData(imgR, 0, 0);
+  return {
+    map: finishTexture(ca, { srgb: true, repeat: [1, 1] }),
+    normalMap: finishTexture(cn, { repeat: [1, 1] }),
+    roughnessMap: finishTexture(cr, { repeat: [1, 1] }),
+  };
+}

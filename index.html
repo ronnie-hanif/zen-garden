@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1f1d1a" />
+    <meta
+      name="description"
+      content="Zen Garden — a calm, tactile zen sand garden. Rake real sand, arrange stones and trees, and save your favourite gardens."
+    />
+    <title>Zen Garden — Sand, Stone &amp; Stillness</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f1d1a'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23d9c9a3' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='12' fill='none' stroke='%23d9c9a3' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23d9c9a3'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="scene-canvas" aria-label="Zen sand garden tray view"></canvas>
+    </div>
+
+    <div id="loading" class="loading" role="status" aria-live="polite">
+      <div class="loading-inner">
+        <span class="enso" aria-hidden="true"></span>
+        <span id="loading-text">Preparing the sand…</span>
+      </div>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">禅</span>
+        <div class="brand-text">
+          <h1>Zen Garden</h1>
+          <p>sand · stone · stillness</p>
+        </div>
+      </div>
+
+      <div class="mode-switch" role="tablist" aria-label="Interaction mode">
+        <button id="mode-rake" class="mode-btn active" data-mode="rake" role="tab" aria-selected="true" type="button">
+          <span class="mode-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M6 6l2 10M11 6l1 10M16 6l-1 10M20 6l-2 10"/></svg>
+          </span>
+          Rake Mode
+        </button>
+        <button id="mode-build" class="mode-btn" data-mode="build" role="tab" aria-selected="false" type="button" hidden>
+          <span class="mode-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 5-8 5-8-5 8-5zM4 13l8 5 8-5M4 17l8 4 8-4"/></svg>
+          </span>
+          Build Mode
+        </button>
+      </div>
+
+      <div class="top-meta">
+        <button id="sound-toggle" class="chip" type="button" aria-pressed="false" title="Procedural ambient sound (off by default)">Sound off</button>
+        <div class="fps-wrap">
+          <button id="fps-toggle" class="chip" type="button" aria-pressed="true" title="Show or hide the FPS counter">FPS</button>
+          <span id="fps-counter" class="fps-counter" title="Frames per second">-- FPS</span>
+        </div>
+        <span id="renderer-indicator" class="renderer-badge" title="Active renderer">…</span>
+      </div>
+    </header>
+
+    <aside id="left-panel" class="panel left-panel" aria-label="Rake tools" hidden>
+      <div class="panel-heading">
+        <span class="eyebrow">Rake</span>
+        <h2>Tools</h2>
+      </div>
+      <div id="tool-buttons" class="tool-list" role="toolbar" aria-label="Rake tools"></div>
+
+      <div id="tool-options" class="panel-section options-section">
+        <div class="option-row">
+          <label for="tine-spacing">Tine spacing <output id="tine-spacing-value">32 mm</output></label>
+          <input id="tine-spacing" type="range" min="18" max="56" step="2" value="32" />
+        </div>
+        <div class="option-row">
+          <label for="brush-size">Tool width <output id="brush-size-value">100%</output></label>
+          <input id="brush-size" type="range" min="65" max="150" step="5" value="100" />
+        </div>
+        <div id="pattern-option" class="option-row" hidden>
+          <span class="option-label">Stamp preset</span>
+          <div class="segmented" id="pattern-presets" role="group" aria-label="Pattern stamp preset">
+            <button type="button" data-pattern="wave" class="active">Wave</button>
+            <button type="button" data-pattern="spiral">Spiral</button>
+            <button type="button" data-pattern="lines">Lines</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-actions">
+        <button id="undo-btn" class="btn ghost icon-btn" type="button" title="Undo (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 12h-3"/></svg>
+          Undo
+        </button>
+        <button id="redo-btn" class="btn ghost icon-btn" type="button" title="Redo (Ctrl+Shift+Z)" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 7l5 5-5 5"/><path d="M20 12H10a6 6 0 000 12h3"/></svg>
+          Redo
+        </button>
+        <button id="reset-sand-btn" class="btn danger-quiet wide" type="button">Reset Sand</button>
+      </div>
+    </aside>
+
+    <aside id="right-panel" class="panel right-panel" aria-label="Garden controls">
+      <section id="camera-section" class="panel-section">
+        <div class="section-head">
+          <span class="eyebrow">View</span>
+          <h3>Camera</h3>
+        </div>
+        <div class="segmented seg-row camera-views" id="camera-views" role="group" aria-label="Camera view presets">
+          <button type="button" data-view="top" title="Top-down view — best for raking">Top-Down</button>
+          <button type="button" data-view="low" title="Low angle view">Low Angle</button>
+          <button type="button" data-view="reset" title="Reset to the default three-quarter view">Reset View</button>
+        </div>
+      </section>
+
+      <section id="lighting-section" class="panel-section" hidden>
+        <div class="section-head">
+          <span class="eyebrow">Mood</span>
+          <h3>Light</h3>
+        </div>
+        <div id="lighting-presets" class="lighting-grid" role="group" aria-label="Lighting presets"></div>
+      </section>
+
+      <section id="build-section" class="panel-section" hidden>
+        <div class="section-head">
+          <span class="eyebrow">Place &amp; compose</span>
+          <h3>Object Library</h3>
+        </div>
+        <p id="build-hint" class="micro-hint">Pick an object, then click the sand to place it.</p>
+        <div id="object-library" class="object-library" role="group" aria-label="Object library"></div>
+
+        <div id="object-inspector" class="object-inspector" hidden>
+          <div class="inspector-head">
+            <div>
+              <span class="eyebrow">Selected</span>
+              <strong id="object-inspector-name">—</strong>
+            </div>
+            <button id="obj-deselect" class="mini-btn" type="button" title="Deselect (Esc)">Deselect</button>
+          </div>
+          <div class="option-row">
+            <label for="obj-rotation">Rotate <output id="obj-rotation-value">0°</output></label>
+            <input id="obj-rotation" type="range" min="0" max="360" step="1" value="0" />
+          </div>
+          <div class="option-row">
+            <label for="obj-scale">Scale <output id="obj-scale-value">1.00×</output></label>
+            <input id="obj-scale" type="range" min="0.6" max="1.6" step="0.01" value="1" />
+          </div>
+          <button id="obj-delete" class="btn danger-quiet wide" type="button">Delete Object</button>
+        </div>
+      </section>
+
+      <section id="garden-section" class="panel-section" hidden>
+        <div class="section-head">
+          <span class="eyebrow">Keep &amp; share</span>
+          <h3>Garden</h3>
+        </div>
+        <p class="garden-current">Current: <strong id="current-garden-name">Untitled Garden</strong><span id="autosave-status" class="autosave-status" aria-live="polite"></span></p>
+        <div class="save-row">
+          <input id="save-name" type="text" maxlength="48" placeholder="Name this garden" autocomplete="off" spellcheck="false" aria-label="Garden name" />
+          <button id="save-btn" class="btn primary" type="button" title="Save under this name">Save</button>
+        </div>
+        <div class="save-row secondary">
+          <button id="save-as-btn" class="btn ghost" type="button" title="Save as a new garden">Save As New</button>
+          <button id="gallery-btn" class="btn ghost" type="button">Gallery</button>
+        </div>
+        <div class="save-row secondary">
+          <button id="export-btn" class="btn ghost" type="button" title="Download this garden as a JSON file">Export JSON</button>
+          <button id="import-btn" class="btn ghost" type="button" title="Load a garden from a JSON file">Import JSON</button>
+          <input id="import-file" type="file" accept="application/json,.json" hidden />
+        </div>
+      </section>
+    </aside>
+
+    <div id="hint-bar" class="hint-bar" aria-live="polite">
+      Drag on the sand to rake · Right-drag to orbit · Wheel to zoom
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <div id="gallery-overlay" class="overlay" hidden>
+      <div class="gallery-panel" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
+        <div class="gallery-head">
+          <div>
+            <span class="eyebrow">Your collection</span>
+            <h2 id="gallery-title">Garden Gallery</h2>
+            <p id="gallery-subtitle" class="gallery-subtitle">Saved on this device · stored locally, never uploaded</p>
+          </div>
+          <button id="gallery-close" class="btn ghost" type="button">Close</button>
+        </div>
+        <div id="gallery-grid" class="gallery-grid"></div>
+        <div id="gallery-empty" class="gallery-empty" hidden>
+          <span class="enso small" aria-hidden="true"></span>
+          <h3>No gardens saved yet</h3>
+          <p>Rake a pattern, place a few stones, then press <strong>Save</strong>. Your gardens will gather here.</p>
+        </div>
+      </div>
+    </div>
+
+    <noscript>
+      <div class="noscript">Zen Garden needs JavaScript and WebGL 2 or WebGPU enabled to run.</div>
+    </noscript>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
