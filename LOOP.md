@@ -904,3 +904,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=100`, `idleFps=99.5`, `errors=[]`; controls `enableDamping=true`, `dampingFactor=0.055`, `rotateSpeed=0.5`, `zoomSpeed=0.66`, `panSpeed=0.56`; y over 16 samples (90 ms spacing): 4.97, 4.87, 4.62, 4.07, 3.26, 2.29, 1.64, 1.23, 1.07, 1.02 (settled ~939 ms) - smooth eased tween, max single-step drop 0.81 m (at mid tween) vs instant 3.96 m snap. Selftest preset positions Top `(0,4.98,0.24)`, Low `(2.55,1.02,2.95)`, Reset `(0,3.54,4.24)`; damping check passes.
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; zero console errors).
 - **Verdict:** PASS. No code change needed.
+
+### M29 - TARGET (written before checks/code)
+- **Loop:** M29 (Block C: hints/accessibility polish).
+- **One check:** verify HUD hints are clear for the active mode, all buttons have text/aria-label/title, canvas has aria-label, mode tabs expose role=tab/aria-selected/tabindex, keyboard focus outlines and reduced-motion rules exist, and gallery dialog semantics are present; fix only if a control is unlabeled, hint missing/unclear, or semantics broken.
+- **Measurable check:** loop-shot `polish` captures `m29-polish-full.png`; JSON `unlabeledButtons=0`, non-empty `hint`, `canvasLabel` present, valid tabs roles/aria-selected, focusables > 0, renderer label; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M29 - PASS: Hints clear and accessibility/polish basics present
+- **Screenshot:** `screenshots/m29-polish-full.png` (hero garden, Rake Mode, HUD awake) - mode hint bar reads "Drag on the sand to rake · Right-drag to orbit · Wheel to zoom"; left tools panel with hotkey badges/sliders/Undo/Redo/Reset; right camera/light/garden panels readable with frosted glass; no clipped labels or red styling.
+- **Metrics (loop-shot JSON):** `startFps=100`, `idleFps=99.7`, `errors=[]`; `polish.hint` non-empty (Rake hint above); `unlabeledButtons=0`; `canvasLabel="Zen sand garden tray view"`; tabs `mode-rake aria-selected=false`, `mode-build aria-selected=true` (both role=tab in index.html L35-47); `focusables=53`; renderer `WebGL 2 · forced`; fps 100. CSS audit D8: focus-visible outline (L69-73), reduced-motion rule (L1569-1577), gallery dialog aria-modal/aria-labelledby (index L178), loading/toast aria-live (L19/L175), sound-toggle aria-pressed (L51).
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; zero console errors).
+- **Verdict:** PASS. No code change needed.
