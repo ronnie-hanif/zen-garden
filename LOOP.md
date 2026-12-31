@@ -501,3 +501,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** visible=true for all 6; radius == ringScale in every case: rake 0.136, round-rake 0.200, smooth 0.160, stick 0.070, mound 0.160, pattern 0.300; ring opacity 0.68; `startFps=94.7`, `idleFps=94.4`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.0 FPS, raking 95.4 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M6 - PASS: Danger tones are muted clay - zero red anywhere in UI
+- **TARGET (before code):** verify reset-confirm and delete states use clay/taupe instead of red, and no UI element renders red; fix only if any red is found.
+- **Screenshots:** `screenshots/m6-clay-left.png` (rake panel with Reset armed "Click again to reset" in warm clay), `screenshots/m6-clay-panel.png` (Build panel with selected rock, "Delete Object" in muted clay outline), full shot `m6-clay-ui.png`, sheet `m6-sheet.png`.
+- **Metrics:** computed-style audit across every element and color/background/border property -> `redCount: 0`; `resetLabel="Click again to reset"` (confirm state inside the button, no modal); `deleteLabel="Delete Object"`; inspector visible; `startFps=94.5`, `idleFps=94.3`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.6 FPS, raking 95.5 FPS). No code change needed.
+- **Verdict:** PASS.

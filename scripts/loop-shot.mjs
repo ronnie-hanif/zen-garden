@@ -336,12 +336,17 @@ if (SHOT === 'rings') {
 
 if (SHOT === 'clay') {
   await hero();
+  await page.evaluate(() => window.__zen.setMode('rake'));
+  await page.waitForTimeout(150);
+  await page.click('#reset-sand-btn');
+  await page.waitForTimeout(180);
+  await snap('clay-left', { clip: { x: 0, y: 0, width: 330, height: 900 } });
   await page.evaluate(() => {
     const z = window.__zen;
     const o = z.getObjects()[0];
+    z.setMode('build');
     z.selectObject(o.id);
   });
-  await page.click('#reset-sand-btn');
   await page.waitForTimeout(350);
   out.clay = await page.evaluate(() => {
     const reds = [];
