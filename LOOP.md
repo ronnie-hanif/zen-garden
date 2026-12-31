@@ -1187,3 +1187,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** before shows branch/folliage entering from the upper right with no grounded support; after shows the dark trunk rooted at ground along the right frame edge rising to join the bough, with the overhanging pine canopy still framing the top-right.
 - **FPS cost:** L6 original **0 FPS** (100/100).
 - **Verdict:** PASS with embedded visual proof.
+
+### L7 - PASS (reset revalidation/proof): Layered garden silhouettes + deeper haze
+- **Status:** technique already implemented and committed in earlier L7 (`702f3b4`: merged multi-part hills/canopies/conifers/pagoda in `src/world.ts`, 50 silhouettes / 3 layers, fog near 7/6 far 46/45 in `src/lighting.ts`); no further code change after reset; production proof recaptured on final L3b build.
+- **Before/after pair (same camera, same hero garden, Noon Low Angle clean; distant silhouettes/haze are not in the 0.3 m material close-ups, so the same-camera Low Angle clean pair is the visual proof):**
+
+![L7 before low angle](screenshots/look-L6-noon-low-clean.png)
+![L7 after reset low angle](screenshots/look-L8-noon-low-clean.png)
+
+- **Visual change:** before has pale smooth dome/cone/round silhouettes with weaker dissolve; after shows 4-tier conifers, billowing canopy clusters, two-eave pagoda, ridged hills dissolved into a stronger cream haze with softer horizon falloff. Top-Down/close-ups unchanged except inherited L1b-L3b rock/moss improvements.
+- **FPS cost:** L7 original measured **~-2 FPS low** (100 -> 98 low; top 100); final reset look harness Noon 94.7 top / 93.2 low (cumulative L1b-L7 <=10 FPS vs M30 baseline).
+- **Verdict:** PASS with embedded visual proof.
