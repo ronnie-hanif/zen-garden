@@ -473,3 +473,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `inspectorVisible=true`, `inspectorAboveLibrary=true`, `inspectorHeight=191`, `panelOverflow=auto`, `libraryOverflow=visible`, `cards=17`, `placed=[true,true,true]`, `startFps=94.4`, `idleFps=94.8`.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.6 FPS, raking 95.5 FPS); FPS >= 55. No code change needed (validation only; tooling + log committed).
 - **Verdict:** PASS. Loops: 1 attempted / 1 passed.
+
+### M2 - PASS: Mound raises a smooth ~2 cm hill
+- **TARGET (before code):** verify the Mound tool (hotkey 5) drag raises a smooth hill of ~2 cm with soft shading; fix only if the measured rise or visual is off.
+- **Screenshots:** `screenshots/m2-mound-top.png`, `screenshots/m2-mound-side.png` (via sheet `m2-sheet.png`) - Top-Down shows a soft pale raised band across the sand centre (highlight on the crown, no hard edge); low side view shows a gentle hill with smooth falloff and visible grain.
+- **Metrics:** baseline `getHeight(-1.2,-0.8)=0.0901`, peak `0.1105` -> **rise 2.04 cm** (spec ~2 cm), peak at `(-0.04, 0.10)`; brush `{tool:'mound', radius:0.16, depth:0.0035, mode:'raise'}`; `startFps=95.5`, `idleFps=94.6`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.8 FPS, raking 95.5 FPS). No code change needed.
+- **Verdict:** PASS.
