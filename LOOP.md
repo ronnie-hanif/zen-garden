@@ -549,3 +549,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Checkpoint average: 4.2 / 5** (Top-Down 4.28, Low Angle 4.12) -> checkpoint gate (>= 4.0) met. Honest caveats: stones stay procedural-stylised (4.0); Low Angle background hills/conifers read as soft pale low-poly shapes (ethereal 4.0); no 5s claimed.
 - Note: the un-suffixed `m10-top.png` / `m10-low.png` show the HUD in Build Mode (hero harness leaves the app in build mode); scoring uses the `-clean` captures.
 - **Verdict:** PASS. Block A: 10/10 loops passed. Ran Loops: 10 attempted / 10 passed.
+
+### M11 - PASS: Sand grain procedural detail readable at 0.3 m
+- **TARGET (before code):** verify individual sand grain is readable in a ~0.32 m close-up with no visible heightfield grid or texture tiling seam; fix only if grain is missing/blurred.
+- **Screenshot:** `screenshots/m11-closeup-grain.png` (camera 0.42, 0.32, 0.22 -> target 0.3, 0.09, 0; HUD hidden) - Voronoi grain reads as individual ~1 mm granules across the raked ridges and in the shadowed troughs; no grid lines, no repeating tile seam, colour stays in the warm cream `#d9c9a3` family.
+- **Metrics:** `startFps=94.4`, `idleFps=95.2`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.1 FPS). No code change needed.
+- **Verdict:** PASS.
