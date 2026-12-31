@@ -155,8 +155,8 @@ function getMaterials(): Materials {
       roughness: 1,
       metalness: 0,
       // Two-tone green comes from geometry vertex colours; alphaMap + alphaTest gives the
-      // torn, irregular fringe (soft sage/olive palette per the Ethereal direction).
-      color: '#f7f3ea',
+      // torn, irregular fringe (muted sage/olive palette per the Ethereal direction).
+      color: '#cfd0c2',
       vertexColors: true,
       alphaMap: mossAlpha,
       alphaTest: 0.38,
@@ -169,7 +169,7 @@ function getMaterials(): Materials {
       roughnessMap: mossTex.roughnessMap,
       roughness: 0.96,
       metalness: 0,
-      color: '#f1eee3',
+      color: '#c9cbbd',
     }),
     mossContact: new THREE.MeshBasicMaterial({
       map: createContactShadowTexture(),
@@ -650,10 +650,10 @@ const SHAPE_ICON: Record<RockShape, string> = {
 };
 
 /**
- * 3D moss clumps creeping over a rock's upper faces: 36-96 rounded clumps per rock
- * (`round(36 + moss * 64)`), grouped into 3-5 cluster patches on the greenest upper faces.
- * Uses one InstancedMesh per rock of deformed SphereGeometry(1, 9, 6) (70 verts / 108 tris);
- * on the 0.55 m boulder clumps are 1.8-4.2 cm wide and stand 8-16 mm proud of the surface.
+ * 3D moss clumps creeping over a rock's upper faces: 72-192 small flat clumps per rock
+ * (`round(72 + moss * 128)`), grouped into 5-7 cluster patches on the greenest upper faces.
+ * Uses one InstancedMesh per rock of deformed SphereGeometry(1, 7, 5) (48 verts / 70 tris);
+ * on the 0.55 m boulder clumps are 0.9-2.1 cm wide and stand 3-6 mm proud (blended edges).
  */
 function buildRockMossCreep(
   rockGeo: THREE.BufferGeometry,
@@ -680,32 +680,32 @@ function buildRockMossCreep(
   }
   if (candidates.length < 4) return null;
   candidates.sort((a, b) => b.green - a.green);
-  const pool = candidates.slice(0, Math.max(4, Math.floor(candidates.length * 0.62)));
-  const target = Math.round(36 + look.moss * 64); // 53 (moss .26) .. 95 (moss .92)
-  const clusterCount = 3 + Math.floor(rng() * 3); // 3-5 patches
+  const pool = candidates.slice(0, Math.max(4, Math.floor(candidates.length * 0.7)));
+  const target = Math.round(72 + look.moss * 128); // 105 (moss .26) .. 190 (moss .92)
+  const clusterCount = 5 + Math.floor(rng() * 3); // 5-7 patches
   const seeds: typeof candidates = [];
-  for (let attempts = 0; attempts < 300 && seeds.length < clusterCount; attempts++) {
+  for (let attempts = 0; attempts < 360 && seeds.length < clusterCount; attempts++) {
     const c = pool[Math.floor(rng() * pool.length)];
-    const minDist = size * 0.16;
+    const minDist = size * 0.13;
     if (seeds.length && seeds.every((s) => Math.hypot(s.x - c.x, s.y - c.y, s.z - c.z) < minDist)) {
-      if (attempts < 240) continue;
+      if (attempts < 300) continue;
     }
     seeds.push(c);
   }
   if (!seeds.length) seeds.push(pool[0]);
   const clusters = seeds.map((seed) => {
-    const near = pool.filter((c) => Math.hypot(c.x - seed.x, c.y - seed.y, c.z - seed.z) <= size * 0.22);
+    const near = pool.filter((c) => Math.hypot(c.x - seed.x, c.y - seed.y, c.z - seed.z) <= size * 0.24);
     return near.length >= 3 ? near : pool;
   });
 
-  // Rounded 3D clump geometry: indexed UV sphere (9x6 -> 70 verts / 108 tris) with gentle radial noise.
-  const geo = new THREE.SphereGeometry(1, 9, 6);
+  // Rounded 3D clump geometry: indexed UV sphere (7x5 -> 48 verts / 70 tris) with gentle radial noise.
+  const geo = new THREE.SphereGeometry(1, 7, 5);
   const p = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i);
     const y = p.getY(i);
     const z = p.getZ(i);
-    const n = 1 + 0.17 * Math.sin(x * 4.1 + y * 3.3 + z * 2.7 + look.seed) + 0.09 * Math.sin(x * 8.3 - z * 7.1 + look.seed * 1.7);
+    const n = 1 + 0.13 * Math.sin(x * 4.1 + y * 3.3 + z * 2.7 + look.seed) + 0.07 * Math.sin(x * 8.3 - z * 7.1 + look.seed * 1.7);
     p.setXYZ(i, x * n, y * n, z * n);
   }
   p.needsUpdate = true;
@@ -728,17 +728,17 @@ function buildRockMossCreep(
     const cluster = clusters[i % clusters.length];
     const c = cluster[Math.floor(rng() * cluster.length)];
     normal.set(c.nx, c.ny, c.nz).normalize();
-    // Tangential radius 1.8-4.2 cm on the 0.55 m boulder; normal radius 5-9 mm; offset
-    // 0.6-0.8 rN along the normal => clump top sits ~8-16 mm proud of the rock surface.
-    const rT = size * (0.016 + rng() * 0.022);
-    const rN = size * (0.009 + rng() * 0.007);
-    const offsetN = rN * (0.6 + rng() * 0.2);
+    // Small flat domes: tangential radius 0.9-2.1 cm wide on the 0.55 m boulder;
+    // normal radius 2.2-3.9 mm; offset 0.35-0.5 rN => top ~3-6 mm proud (edges blended).
+    const rT = size * (0.008 + rng() * 0.011);
+    const rN = size * (0.004 + rng() * 0.003);
+    const offsetN = rN * (0.35 + rng() * 0.15);
     tangentA.set(-normal.z, 0, normal.x);
     if (tangentA.lengthSq() < 1e-6) tangentA.set(1, 0, 0);
     tangentA.normalize();
     tangentB.crossVectors(normal, tangentA).normalize();
-    const jx = (rng() - 0.5) * rT * 0.9;
-    const jz = (rng() - 0.5) * rT * 0.9;
+    const jx = (rng() - 0.5) * rT * 1.1;
+    const jz = (rng() - 0.5) * rT * 1.1;
     dummy.position.set(
       c.x + normal.x * offsetN + tangentA.x * jx + tangentB.x * jz,
       c.y + normal.y * offsetN + tangentA.y * jx + tangentB.y * jz,
@@ -750,7 +750,7 @@ function buildRockMossCreep(
     dummy.scale.set(rT * (0.82 + rng() * 0.36), rN, rT * (0.82 + rng() * 0.36));
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
-    tint.setRGB(0.8 + 0.16 * rng(), 0.86 + 0.14 * rng(), 0.74 + 0.12 * rng());
+    tint.setRGB(0.74 + 0.12 * rng(), 0.78 + 0.1 * rng(), 0.7 + 0.1 * rng());
     mesh.setColorAt(i, tint);
   }
   mesh.instanceMatrix.needsUpdate = true;
@@ -834,9 +834,9 @@ function buildMossGeometry(seed: number, radius: number, thickness: number, phas
     const drift = 0.5 + 0.5 * Math.sin(theta * 3 + ph1) * Math.cos(theta * 2 + ph2);
     const tone = clamp(t * 0.82 + drift * 0.18, 0, 1);
     colors.push(
-      lerpNum(0.66, 0.96, tone) + 0.03 * drift,
-      lerpNum(0.74, 1.0, tone) + 0.03 * drift,
-      lerpNum(0.6, 0.86, tone),
+      lerpNum(0.72, 0.95, tone) + 0.02 * drift,
+      lerpNum(0.78, 0.97, tone) + 0.02 * drift,
+      lerpNum(0.68, 0.86, tone),
     );
     return positions.length / 3 - 1;
   };
@@ -917,20 +917,20 @@ interface MossCushionSpec {
 
 /**
  * Instanced 3D moss clumps forming the visible cushion: one InstancedMesh per patch,
- * deformed SphereGeometry(1, 7, 5) = 48 verts / 70 tris per clump. Target totals:
- * 300 clumps for moss-patch (252 main + 28 + 20 satellites) and 320 for moss-twin
- * (80 per lobe); clumps are 8-18 mm wide and tops sit ~8-14 mm above the sand
- * (hard selftest cap <= 15 mm), embedded in the thin lumpy base pad.
+ * deformed SphereGeometry(1, 6, 4) = 35 verts / 48 tris per clump. Target totals:
+ * 520 clumps for moss-patch (432 main + 48 + 40 satellites) and 560 for moss-twin
+ * (140 per lobe); clumps are 4-9 mm wide (about half prior), 3-6 mm tall (flatter
+ * domes) and tops sit ~5-8 mm above sand (hard selftest cap <= 15 mm), blended dense.
  */
 function addMossClumps(group: THREE.Group, mats: Materials, cushions: MossCushionSpec[]): void {
   const total = cushions.reduce((n, c) => n + c.count, 0);
-  const geo = new THREE.SphereGeometry(1, 7, 5);
+  const geo = new THREE.SphereGeometry(1, 6, 4);
   const gp = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < gp.count; i++) {
     const x = gp.getX(i);
     const y = gp.getY(i);
     const z = gp.getZ(i);
-    const n = 1 + 0.14 * Math.sin(x * 3.9 + y * 3.1 + z * 2.6 + 1.7) + 0.07 * Math.sin(x * 7.7 - z * 6.3);
+    const n = 1 + 0.1 * Math.sin(x * 3.9 + y * 3.1 + z * 2.6 + 1.7) + 0.05 * Math.sin(x * 7.7 - z * 6.3);
     gp.setXYZ(i, x * n, y * n, z * n);
   }
   gp.needsUpdate = true;
@@ -947,20 +947,20 @@ function addMossClumps(group: THREE.Group, mats: Materials, cushions: MossCushio
     const rng = mulberry32(c.seed);
     for (let k = 0; k < c.count; k++) {
       const a = rng() * TAU;
-      const rr = Math.sqrt(rng()) * c.radius * 0.7; // safely inside the ragged outline
+      const rr = Math.sqrt(rng()) * c.radius * 0.72; // safely inside the ragged outline
       const u = rr / c.radius;
       const dome = Math.pow(Math.max(0, 1 - u * u), 0.56);
       const baseY = 0.0005 + c.thickness * dome * 0.82;
-      const rT = 0.004 + rng() * 0.005; // 8-18 mm wide clump
-      const h = 0.003 + rng() * 0.003; // 6-12 mm full height (3-6 mm radius)
-      // Center placed so bottom embeds in the pad and top lands ~8-14 mm above sand.
-      const cy = baseY * 0.7 + h * 0.62;
+      const rT = 0.002 + rng() * 0.0025; // 4-9 mm wide clump (about half prior)
+      const h = 0.0015 + rng() * 0.0015; // 3-6 mm full height (flatter dome)
+      // Center placed so bottom embeds in the pad and top lands ~5-8 mm above sand.
+      const cy = baseY * 0.65 + h * 0.55;
       dummy.position.set(c.cx + Math.cos(a) * rr, cy, c.cz + Math.sin(a) * rr);
-      dummy.rotation.set((rng() - 0.5) * 0.5, rng() * TAU, (rng() - 0.5) * 0.5);
+      dummy.rotation.set((rng() - 0.5) * 0.4, rng() * TAU, (rng() - 0.5) * 0.4);
       dummy.scale.set(rT * (0.82 + rng() * 0.36), h, rT * (0.82 + rng() * 0.36));
       dummy.updateMatrix();
       inst.setMatrixAt(idx, dummy.matrix);
-      tint.setRGB(0.8 + 0.16 * rng(), 0.86 + 0.14 * rng(), 0.74 + 0.12 * rng());
+      tint.setRGB(0.76 + 0.12 * rng(), 0.8 + 0.1 * rng(), 0.72 + 0.1 * rng());
       inst.setColorAt(idx, tint);
       idx++;
     }
@@ -986,36 +986,36 @@ function createMoss(variant: 'single' | 'twin'): THREE.Group {
   group.add(contact);
 
   if (variant === 'single') {
-    const patch = mesh(buildMossGeometry(11, 0.2, 0.0052), mats.moss, 'moss-cushion');
+    const patch = mesh(buildMossGeometry(11, 0.2, 0.0032), mats.moss, 'moss-cushion');
     group.add(patch);
     // Two tiny satellite cushions enrich the irregular silhouette (still inside the 0.4 m span).
     for (const [x, z, r] of [
       [-0.15, 0.11, 0.036],
       [0.14, -0.12, 0.03],
     ] as const) {
-      const sat = mesh(buildMossGeometry(19 + r * 100, r, 0.0032, x * 5), mats.moss, 'moss-satellite');
+      const sat = mesh(buildMossGeometry(19 + r * 100, r, 0.0022, x * 5), mats.moss, 'moss-satellite');
       sat.position.set(x, 0, z);
       group.add(sat);
     }
     addMossClumps(group, mats, [
-      { cx: 0, cz: 0, radius: 0.2, thickness: 0.0052, count: 252, seed: 111 },
-      { cx: -0.15, cz: 0.11, radius: 0.036, thickness: 0.0032, count: 28, seed: 112 },
-      { cx: 0.14, cz: -0.12, radius: 0.03, thickness: 0.0032, count: 20, seed: 113 },
+      { cx: 0, cz: 0, radius: 0.2, thickness: 0.0032, count: 432, seed: 111 },
+      { cx: -0.15, cz: 0.11, radius: 0.036, thickness: 0.0022, count: 48, seed: 112 },
+      { cx: 0.14, cz: -0.12, radius: 0.03, thickness: 0.0022, count: 40, seed: 113 },
     ]);
   } else {
     // Four overlapping cushions forming an irregular clover that spans exactly 0.40 m in X and Z.
     const lobes: [number, number, number, number, number][] = [
-      [-0.066, 0, 0.134, 0.0046, 0.4],
-      [0.066, 0, 0.134, 0.005, 2.1],
-      [0, 0.072, 0.128, 0.0044, 4.6],
-      [0, -0.072, 0.128, 0.0046, 6.2],
+      [-0.066, 0, 0.134, 0.0026, 0.4],
+      [0.066, 0, 0.134, 0.003, 2.1],
+      [0, 0.072, 0.128, 0.0024, 4.6],
+      [0, -0.072, 0.128, 0.0026, 6.2],
     ];
     const cushionSpecs: MossCushionSpec[] = [];
     for (const [x, z, r, thickness, phase] of lobes) {
       const lobe = mesh(buildMossGeometry(23 + r * 100 + phase * 10, r, thickness, phase), mats.moss, 'moss-lobe');
       lobe.position.set(x, 0, z);
       group.add(lobe);
-      cushionSpecs.push({ cx: x, cz: z, radius: r, thickness, count: 80, seed: 210 + Math.round(phase * 23) });
+      cushionSpecs.push({ cx: x, cz: z, radius: r, thickness, count: 140, seed: 210 + Math.round(phase * 23) });
     }
     addMossClumps(group, mats, cushionSpecs);
   }

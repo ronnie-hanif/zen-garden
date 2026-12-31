@@ -1268,3 +1268,26 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** after boulder keeps large low-frequency form with much calmer surface/less crumpled high-frequency relief; stone albedo reads gentler grey with less harsh speckle; fine detail remains in texture/normal; no geometry/facet regression.
 - **FPS per loop:** look harness before 94.5 top / 91.9 low -> after **95.0 top / 92.8 low** (+0.5/+0.9, cumulative >=90); selftest Idle 95.0 FPS / raking 94.6 FPS; build PASS (JS 737.39 kB); selftest **114/114**; zero console errors.
 - **Verdict:** PASS.
+
+### A2 - TARGET (written before code)
+- **Loop:** A2 (MOSS — clumps ~half size, denser, flatter domes; darker desaturated green; blended edges; same for moss patches on sand).
+- **Baseline before code:** production `screenshots/look-A2-before-noon-*` from A1 build (11/11 hero, zero errors, topFps 93.4 / lowFps 93.8).
+- **PARTY DECISION (A2 geometry/size):** rock moss creep: **72-192 clumps/rock** (`round(72 + moss*128)`: ~105 small, ~190 large), grouped into **5-7 clusters** (cluster radius 0.24 × rock size); clump geometry `SphereGeometry(1, 7, 5)` (**48 verts / 70 tris**); tangential radius **0.008-0.019 × size** (0.9-2.1 cm diameter on 0.55 m rock = ~half prior 1.8-4.2 cm); normal radius **0.004-0.007 × size** (2.2-3.9 mm); normal offset 0.35-0.50 × rN -> clump tops **3-6 mm proud** (flatter domes, embedded edges). Moss patch: `moss-patch` **520 clumps** (432 main + 48 + 40 satellite), `moss-twin` **560 clumps** (140/lobe); clump geometry `SphereGeometry(1, 6, 4)` (**35 verts / 48 tris**); tangential radius **2-4.5 mm** (4-9 mm diameter), vertical radius **1.5-3 mm** (3-6 mm height); base pad thickness **3.2 mm** single / **2.2 mm** satellites / **2.6-3.0 mm** twin; clump center `baseY*0.65 + h*0.55` -> clump tops **~5-8 mm above sand** (flatter, dense mat); all extents within 0.40 m / <=0.015 m hard spec.
+- **PARTY DECISION (A2 colour/blending):** darken/desaturate moss material bases: `moss` color `#f7f3ea -> #cfd0c2`, `rockMoss` color `#f1eee3 -> #c9cbbd`; rock clump tints muted r 0.74-0.86 / g 0.78-0.88 / b 0.70-0.80; patch clump tints r 0.76-0.88 / g 0.80-0.90 / b 0.72-0.82; base pad vertex colours less saturated (r 0.72-0.95, g 0.78-0.97, b 0.68-0.86). Edges blended via smaller/flatter/more overlapped clumps embedded into rock and pad, no hard pebble silhouettes. Palette stays in muted sage/olive family (#5f7a45->#74905a texture).
+- **Files:** `src/objects.ts` (moss materials/buildRockMossCreep/buildMossGeometry/addMossClumps/createMoss only). No sand/branch/mechanics changes. SELF-DONE: main implements A2 mechanical tweak after Half-1 pair D16/D17 already met 2 logged tasks; main owns integration.
+- **Visual proof:** embed same-camera before/after pairs `look-A2-before-noon-closeup-rock.png` vs `look-A2-after-noon-closeup-rock.png` and `look-A2-before-noon-closeup-moss.png` vs `look-A2-after-noon-closeup-moss.png`; production build.
+- **Gate:** build PASS; selftest **114/114**; cumulative FPS >= 90; zero errors; commit `A2: ...`.
+
+### A2 - PASS: Smaller, denser, flatter, muted moss clumps blended into rock/moss pads
+- **Targets met:** rock moss creep **72-192 clumps/rock** (`round(72+moss*128)`; ~105-190), 5-7 clusters, `SphereGeometry(1,7,5)` 48v/70t, tangential diameter 0.9-2.1 cm, normal radius 2.2-3.9 mm, 3-6 mm proud; moss-patch **520 clumps** (432+48+40) / moss-twin **560** (140/lobe), `SphereGeometry(1,6,4)` 35v/48t, diameter 4-9 mm, height 3-6 mm, base pad 3.2/2.2/2.4-3.0 mm, tops ~5-8 mm above sand (selftest audit **moss-patch w0.400 top0.007; moss-twin w0.400 top0.006**); material colors muted (`moss #cfd0c2`, `rockMoss #c9cbbd`, muted instance tints, less saturated base pad vertex colors); embedded flatter domes blend edges into rock/pad.
+- **Before/after close-up pairs (same camera, same hero garden, Noon, production build):**
+
+![A2 before close-up rock](screenshots/look-A2-before-noon-closeup-rock.png)
+![A2 after close-up rock](screenshots/look-A2-after-noon-closeup-rock.png)
+
+![A2 before close-up moss](screenshots/look-A2-before-noon-closeup-moss.png)
+![A2 after close-up moss](screenshots/look-A2-after-noon-closeup-moss.png)
+
+- **Visual change:** after rock close-up shows many small flat muted moss domes creeping in cluster mats (no large green pebbles/hard silhouettes), blending into the rock tone; after moss-patch close-up shows dense, darker desaturated tiny domes over a thin pad instead of larger bright clumps, edges softer against rock/sand while 0.40 m / <=0.015 m bounds hold.
+- **FPS per loop:** look harness before 93.4 top / 93.8 low -> after **93.9 top / 93.5 low** (+0.5/-0.3, cumulative >=90); selftest Idle 94.9 FPS / raking 94.5 FPS; build PASS (JS 737.40 kB); selftest **114/114**; zero errors.
+- **Verdict:** PASS. Art Half-1 (A1-A2): 2/2 PASS; pair D16/D17 logged (2 tasks, same parallel block, disjoint scopes, verified yes).
