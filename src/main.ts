@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { WebGPURenderer } from 'three/webgpu';
 import './style.css';
-import { applyLighting, lanternGlow, type LightingPreset } from './lighting';
+import { LIGHTING_PRESETS, applyLighting, lanternGlow, type LightingPreset } from './lighting';
 import { autosave, isValidGarden, normalizeGardenName, saves, uniqueGardenName, type GardenSave } from './save';
 import {
   OBJECT_CATEGORY_LABELS,
@@ -79,6 +79,7 @@ interface ZenDebug {
   captureSave: (name?: string, withThumbnail?: boolean) => GardenSave;
   applySave: (save: GardenSave) => void;
   autosaveNow: (announce?: boolean) => void;
+  getRendererSettings: () => { shadowType: number; shadowsEnabled: boolean; toneMapping: number; exposure: number; backgroundIsTexture: boolean; sunIntensity: number; moonGlow: number };
 }
 
 declare global {
@@ -210,12 +211,15 @@ interface ViewPreset {
 const VIEWS: Record<string, ViewPreset> = {
   reset: { position: new THREE.Vector3(0, 3.3, 3.95), target: new THREE.Vector3(0, 0.08, 0.02) },
   top: { position: new THREE.Vector3(0, 4.98, 0.24), target: new THREE.Vector3(0, 0.09, 0.02) },
-  low: { position: new THREE.Vector3(2.6, 0.66, 2.85), target: new THREE.Vector3(0, 0.15, 0.02) },
+  // Low grazing view (~13° elevation): close enough to feel the objects, high enough to read the rake grooves.
+  low: { position: new THREE.Vector3(2.55, 1.02, 2.95), target: new THREE.Vector3(0, 0.12, 0) },
 };
 
-// Palette ratios for heightfield shading: groove #b8a67e, ridge highlight #efe3c2 over base #d9c9a3.
-const GROOVE_RATIO: [number, number, number] = [0.69, 0.645, 0.575];
-const RIDGE_RATIO: [number, number, number] = [1.15, 1.18, 1.24];
+// Camera-relative shading ratios for the heightfield: push grooves towards the shadowed-groove
+// palette (#b8a67e) and ridges towards the highlight (#efe3c2) on top of the base sand (#d9c9a3).
+// Ratios are slightly stronger than the raw palette because ACES tone mapping compresses relief.
+const GROOVE_RATIO: [number, number, number] = [0.58, 0.53, 0.45];
+const RIDGE_RATIO: [number, number, number] = [1.3, 1.34, 1.42];
 
 async function boot(): Promise<void> {
   const info = await createRenderer();
@@ -237,12 +241,14 @@ async function boot(): Promise<void> {
 
   const scene = new THREE.Scene();
   let currentLighting: LightingPreset = 'noon';
+  let lightingUIHook: ((preset: LightingPreset) => void) | null = null;
   const applyLightingPreset = (preset: LightingPreset): void => {
     currentLighting = preset;
     applyLighting(scene, preset);
     setLanternGlow(lanternGlow(preset));
     renderer.toneMappingExposure = Number(scene.userData.exposure ?? 1);
     requestShadowUpdate();
+    lightingUIHook?.(preset);
   };
   applyLightingPreset('noon');
 
@@ -266,10 +272,11 @@ async function boot(): Promise<void> {
   controls.update();
 
   // Ground beyond the tray: deep warm grey #2e2b27, matte and lightly mottled.
+  // 400 m across so its far edge stays out of frame from the low-angle camera (fog is intentionally off).
   const groundTex = createGroundTexture();
-  groundTex.repeat.set(5, 5);
+  groundTex.repeat.set(48, 48);
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(46, 46),
+    new THREE.PlaneGeometry(400, 400),
     new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.97, metalness: 0 }),
   );
   ground.name = 'ground';
@@ -337,7 +344,7 @@ async function boot(): Promise<void> {
   const sandMat = new THREE.MeshStandardMaterial({
     map: sandTex.map,
     normalMap: sandTex.normalMap,
-    normalScale: new THREE.Vector2(0.9, 0.9),
+    normalScale: new THREE.Vector2(1.85, 1.85),
     roughnessMap: sandTex.roughnessMap,
     roughness: 1,
     metalness: 0,
@@ -357,18 +364,28 @@ async function boot(): Promise<void> {
       const row = iz * SAND_NX;
       const rowPrev = (iz > 0 ? iz - 1 : 0) * SAND_NX;
       const rowNext = (iz < SAND_NZ - 1 ? iz + 1 : SAND_NZ - 1) * SAND_NX;
+      const rowPrev2 = (iz > 1 ? iz - 2 : 0) * SAND_NX;
+      const rowNext2 = (iz < SAND_NZ - 2 ? iz + 2 : SAND_NZ - 1) * SAND_NX;
       for (let ix = 0; ix < SAND_NX; ix++) {
         const i = row + ix;
         const rel = off[i];
         positions[i * 3 + 1] = SAND_BASE_Y + rel;
-        const left = off[row + (ix > 0 ? ix - 1 : 0)];
-        const right = off[row + (ix < SAND_NX - 1 ? ix + 1 : SAND_NX - 1)];
-        const up = off[rowPrev + ix];
-        const down = off[rowNext + ix];
-        const curvature = rel - (left + right + up + down) * 0.25;
-        // Grooves darken towards #b8a67e; ridges lift towards #efe3c2. Curvature adds cavity occlusion.
-        const grooveMix = clamp(smoothstep(0.00015, 0.0075, -rel) * 0.6 + smoothstep(0.00025, 0.0026, -curvature) * 0.4, 0, 1);
-        const ridgeMix = clamp(smoothstep(0.0001, 0.0032, rel) * 0.55 + smoothstep(0.00025, 0.002, curvature) * 0.45, 0, 1);
+        const ixL = ix > 0 ? ix - 1 : 0;
+        const ixR = ix < SAND_NX - 1 ? ix + 1 : SAND_NX - 1;
+        const ixL2 = ix > 1 ? ix - 2 : 0;
+        const ixR2 = ix < SAND_NX - 2 ? ix + 2 : SAND_NX - 1;
+        const curvature = rel - (off[row + ixL] + off[row + ixR] + off[rowPrev + ix] + off[rowNext + ix]) * 0.25;
+        // Broader cavity term (two grid cells out) reads as baked ambient occlusion in grooves,
+        // basin bowls under objects and along the tray edge; it also grounds objects visually.
+        const wide = (off[row + ixL] + off[row + ixR] + off[rowPrev + ix] + off[rowNext + ix] + off[row + ixL2] + off[row + ixR2] + off[rowPrev2 + ix] + off[rowNext2 + ix]) * 0.125;
+        const cavity = wide - rel;
+        // Grooves darken towards #b8a67e; ridges lift towards #efe3c2. Curvature + cavity add occlusion.
+        const grooveMix = clamp(
+          smoothstep(0.00008, 0.006, -rel) * 0.52 + smoothstep(0.0001, 0.0022, -curvature) * 0.22 + smoothstep(0.0004, 0.0034, cavity) * 0.3,
+          0,
+          1,
+        );
+        const ridgeMix = clamp(smoothstep(0.00008, 0.0028, rel) * 0.5 + smoothstep(0.00012, 0.0018, curvature) * 0.5, 0, 1);
         let cr = 1 + (GROOVE_RATIO[0] - 1) * grooveMix;
         let cg = 1 + (GROOVE_RATIO[1] - 1) * grooveMix;
         let cb = 1 + (GROOVE_RATIO[2] - 1) * grooveMix;
@@ -1397,6 +1414,33 @@ async function boot(): Promise<void> {
   updateBrushRingRadius();
   syncToolUI();
 
+  // ── Lighting presets UI ────────────────────────────────────────────────
+  const lightingGridEl = $('lighting-presets');
+  const lightCards = new Map<LightingPreset, HTMLButtonElement>();
+  for (const meta of LIGHTING_PRESETS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'light-card';
+    card.dataset.lighting = meta.id;
+    card.title = `${meta.label} — ${meta.blurb}`;
+    card.innerHTML = `<span class="light-swatch" style="background: linear-gradient(135deg, ${meta.swatch[0]}, ${meta.swatch[1]})"></span><span class="light-text"><span class="light-label">${meta.label}</span><span class="light-blurb">${meta.blurb}</span></span>`;
+    card.addEventListener('click', () => {
+      applyLightingPreset(meta.id);
+      showToast(`${meta.label} light`);
+    });
+    lightingGridEl.appendChild(card);
+    lightCards.set(meta.id, card);
+  }
+  function syncLightingUI(preset: LightingPreset): void {
+    lightCards.forEach((card, id) => {
+      const on = id === preset;
+      card.classList.toggle('active', on);
+      card.setAttribute('aria-pressed', String(on));
+    });
+  }
+  lightingUIHook = syncLightingUI;
+  syncLightingUI(currentLighting);
+
   // ── Save system, autosave, gallery, export/import ──────────────────────
   const currentNameEl = $('current-garden-name');
   const autosaveStatusEl = $('autosave-status');
@@ -1968,6 +2012,19 @@ async function boot(): Promise<void> {
     captureSave: (name = currentGardenName, withThumbnail = true) => captureGarden(name, withThumbnail),
     applySave: (save: GardenSave) => applySaveToScene(save),
     autosaveNow: (announce = false) => autosaveNow(announce),
+    getRendererSettings: () => {
+      const rig = scene.getObjectByName('light-rig');
+      const sun = rig?.getObjectByName('sun') as THREE.DirectionalLight | undefined;
+      return {
+        shadowType: shadowState.type,
+        shadowsEnabled: shadowState.enabled,
+        toneMapping: renderer.toneMapping,
+        exposure: renderer.toneMappingExposure,
+        backgroundIsTexture: scene.background instanceof THREE.Texture,
+        sunIntensity: sun?.intensity ?? 0,
+        moonGlow: lanternGlow(currentLighting),
+      };
+    },
   };
   window.__zen = debug;
 

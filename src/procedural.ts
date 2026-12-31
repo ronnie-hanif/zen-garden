@@ -93,7 +93,7 @@ function finishTexture(
   tex.wrapT = opts.wrap === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   if (opts.repeat) tex.repeat.set(opts.repeat[0], opts.repeat[1]);
   tex.colorSpace = opts.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 12;
   tex.needsUpdate = true;
   return tex;
 }
@@ -129,6 +129,7 @@ export function createSandTextures(): SandTextures {
       const v = y / H;
       const medium = tileFbm(u, v, 5, 4, 31);
       const coarse = tileFbm(u, v, 2, 3, 91);
+      const cluster = tileNoise(u * 84, v * 84, 84, 73);
       const grain = hash2(x, y, 7);
       const grain2 = hash2(x, y, 23);
       // Sparse mineral grains: dark feldspar, pale quartz, warm iron flecks.
@@ -136,7 +137,9 @@ export function createSandTextures(): SandTextures {
       let r = br;
       let g = bg;
       let b = bb;
-      const shade = (grain - 0.5) * 26 + (medium - 0.5) * 24 + (coarse - 0.5) * 10;
+      // Grain-forward variation: per-texel grain + ~5 mm mineral clusters make sand read as
+      // granular at tray distance; low-frequency mottling stays subtle so tiling never shows.
+      const shade = (grain - 0.5) * 36 + (grain2 - 0.5) * 12 + (cluster - 0.5) * 20 + (medium - 0.5) * 12 + (coarse - 0.5) * 3;
       r += shade;
       g += shade * 0.94;
       b += shade * 0.8;
@@ -161,15 +164,15 @@ export function createSandTextures(): SandTextures {
       imgA.data[p + 2] = Math.max(0, Math.min(255, b));
       imgA.data[p + 3] = 255;
 
-      // Height: crisp per-grain bumps + soft dune undulation.
-      const h = grain * 0.55 + grain2 * 0.3 + medium * 0.4 + coarse * 0.15;
+      // Height: crisp per-grain bumps + clustered grit + soft dune undulation.
+      const h = grain * 0.55 + grain2 * 0.28 + cluster * 0.34 + medium * 0.32 + coarse * 0.1;
       heights[i] = h;
-      rough[i] = 0.84 + (grain2 - 0.5) * 0.14 + (medium - 0.5) * 0.08;
+      rough[i] = 0.84 + (grain2 - 0.5) * 0.16 + (cluster - 0.5) * 0.1 + (medium - 0.5) * 0.06;
     }
   }
 
   const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
-  const strength = 2.1;
+  const strength = 2.6;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -199,12 +202,59 @@ export function createSandTextures(): SandTextures {
   ctxN.putImageData(imgN, 0, 0);
   ctxR.putImageData(imgR, 0, 0);
 
-  const repeat: [number, number] = [9, 6];
+  // Albedo tiles at 6×4 (≈1.0 mm/texel) so grain clusters still read from the top-down camera
+  // and individual grains resolve at a 0.3 m viewing distance; normals tile at 10×7 (≈0.6 mm)
+  // for crisp relief; roughness uses 7×5. All maps are procedural noise.
   return {
-    map: finishTexture(ca, { srgb: true, repeat }),
-    normalMap: finishTexture(cn, { repeat }),
-    roughnessMap: finishTexture(cr, { repeat }),
+    map: finishTexture(ca, { srgb: true, repeat: [6, 4] }),
+    normalMap: finishTexture(cn, { repeat: [10, 7] }),
+    roughnessMap: finishTexture(cr, { repeat: [7, 5] }),
   };
+}
+
+/** Concentric ripple normal map for the water basin (still water with a hint of movement). */
+export function createWaterNormalTexture(): THREE.CanvasTexture {
+  const W = 128;
+  const H = 128;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const heights = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1) - 0.5;
+      const v = y / (H - 1) - 0.5;
+      const r = Math.hypot(u, v) * 2;
+      const rings = Math.sin((r * 5.5 - 0.13) * Math.PI * 2) * Math.exp(-r * 1.5) * 0.55;
+      const noise = tileFbm(x / W, y / H, 5, 3, 77) * 0.35;
+      heights[y * W + x] = rings + noise * (1 - r * 0.5);
+    }
+  }
+  const at = (x: number, y: number): number => {
+    const cx = Math.max(0, Math.min(W - 1, x));
+    const cy = Math.max(0, Math.min(H - 1, y));
+    return heights[cy * W + cx];
+  };
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 2.0;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 2.0;
+      let nx = -dx;
+      let ny = dy;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const p = (y * W + x) * 4;
+      img.data[p] = Math.round((nx * 0.5 + 0.5) * 255);
+      img.data[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      img.data[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      img.data[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = finishTexture(canvas, { wrap: false, repeat: [1, 1] });
+  return tex;
 }
 
 export interface WoodTextures {

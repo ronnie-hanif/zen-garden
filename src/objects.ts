@@ -4,6 +4,7 @@ import {
   createBambooTextures,
   createMossTextures,
   createStoneTextures,
+  createWaterNormalTexture,
   createWoodTextures,
   mulberry32,
 } from './procedural';
@@ -66,7 +67,7 @@ function stoneMaterial(seed: number, mossy: number, side: THREE.Side = THREE.Fro
   return new THREE.MeshStandardMaterial({
     map: tex.map,
     normalMap: tex.normalMap,
-    normalScale: new THREE.Vector2(1.15, 1.15),
+    normalScale: new THREE.Vector2(1.5, 1.5),
     roughnessMap: tex.roughnessMap,
     roughness: 1,
     metalness: 0,
@@ -102,13 +103,15 @@ function getMaterials(): Materials {
 
   const water = new THREE.MeshPhysicalMaterial({
     color: '#7fa8b8',
-    roughness: 0.08,
+    roughness: 0.06,
     metalness: 0,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.86,
     clearcoat: 1,
-    clearcoatRoughness: 0.06,
-    reflectivity: 0.35,
+    clearcoatRoughness: 0.05,
+    reflectivity: 0.4,
+    normalMap: createWaterNormalTexture(),
+    normalScale: new THREE.Vector2(0.5, 0.5),
   });
 
   const lantern = new THREE.MeshStandardMaterial({
@@ -120,29 +123,31 @@ function getMaterials(): Materials {
   });
 
   materialsCache = {
-    stoneA: stoneMaterial(3, 0.14),
-    stoneB: stoneMaterial(17, 0.26),
-    stoneDark: stoneMaterial(29, 0.2),
-    stoneRoof: stoneMaterial(3, 0.22, THREE.DoubleSide),
-    stoneBasin: stoneMaterial(17, 0.24, THREE.DoubleSide),
+    stoneA: stoneMaterial(3, 0.2),
+    stoneB: stoneMaterial(17, 0.34),
+    stoneDark: stoneMaterial(29, 0.28),
+    stoneRoof: stoneMaterial(3, 0.3, THREE.DoubleSide),
+    stoneBasin: stoneMaterial(17, 0.32, THREE.DoubleSide),
     moss: new THREE.MeshStandardMaterial({
       map: mossTex.map,
       normalMap: mossTex.normalMap,
-      normalScale: new THREE.Vector2(1.5, 1.5),
+      normalScale: new THREE.Vector2(1.65, 1.65),
       roughnessMap: mossTex.roughnessMap,
       roughness: 1,
       metalness: 0,
+      // Multiplies the #5f7a45–#74905a texture down into the specified olive range under key light.
+      color: '#cfd3bd',
     }),
     foliage: new THREE.MeshStandardMaterial({
       map: mossTex.map,
       normalMap: mossTex.normalMap,
-      normalScale: new THREE.Vector2(1.3, 1.3),
+      normalScale: new THREE.Vector2(1.55, 1.55),
       roughnessMap: mossTex.roughnessMap,
       roughness: 1,
       metalness: 0,
-      color: '#b9cab4',
+      color: '#8ea28a',
     }),
-    needle: new THREE.MeshStandardMaterial({ color: '#3e5c3a', roughness: 0.92, metalness: 0 }),
+    needle: new THREE.MeshStandardMaterial({ color: '#45633e', roughness: 0.92, metalness: 0 }),
     trunk: new THREE.MeshStandardMaterial({
       color: '#5a4230',
       roughness: 0.9,
@@ -589,20 +594,21 @@ function createStoneLantern(): THREE.Group {
   add(new THREE.BoxGeometry(0.062, 0.068, 0.007), windowMat, 0, 0.333, -0.0545);
   add(new THREE.BoxGeometry(0.007, 0.068, 0.062), windowMat, 0.0545, 0.333, 0);
   add(new THREE.BoxGeometry(0.007, 0.068, 0.062), windowMat, -0.0545, 0.333, 0);
-  // Eave plate + sweeping six-sided roof. Roof lathe profile: (radius, y) top -> eave -> underside.
+  // Eave plate + sweeping six-sided roof. Lathe profile runs underside centre -> eave -> outer
+  // surface -> top (bottom-to-top order gives outward-facing normals, so the roof catches the sun).
   add(new THREE.CylinderGeometry(0.132, 0.128, 0.014, 6), mats.stoneDark, 0, 0.394, 0, Math.PI / 6);
   const roofProfile: [number, number][] = [
-    [0.014, 0.114],
-    [0.042, 0.106],
-    [0.072, 0.088],
-    [0.102, 0.064],
-    [0.136, 0.038],
-    [0.176, 0.017],
-    [0.204, 0.007],
-    [0.205, -0.002],
-    [0.186, -0.008],
-    [0.105, 0.004],
     [0.02, 0.022],
+    [0.105, 0.004],
+    [0.186, -0.008],
+    [0.205, -0.002],
+    [0.204, 0.007],
+    [0.176, 0.017],
+    [0.136, 0.038],
+    [0.102, 0.064],
+    [0.072, 0.088],
+    [0.042, 0.106],
+    [0.014, 0.114],
   ];
   const roofGeo = new THREE.LatheGeometry(
     roofProfile.map(([r, y]) => new THREE.Vector2(r, y)),
@@ -728,27 +734,32 @@ function createPineBonsai(): THREE.Group {
   ];
   for (const b of branches) inner.add(mesh(createTaperedTube(b.pts, b.radii, 14, 7), mats.trunk, 'pine-branch'));
 
-  // Cloud-like needle pads: [x, y, z, rx, ry, rz, seed]
+  // Cloud-like needle pads: [x, y, z, rx, ry, rz, seed]. Each pad gets a smaller offset
+  // sub-lobe so silhouettes read as clustered pine foliage rather than single flat discs.
   const pads: [number, number, number, number, number, number, number][] = [
-    [-0.172, 0.378, 0.008, 0.118, 0.04, 0.09, 1.2],
-    [0.162, 0.482, 0.05, 0.12, 0.042, 0.098, 2.7],
-    [-0.112, 0.585, -0.028, 0.09, 0.036, 0.078, 4.1],
-    [0.02, 0.655, 0.0, 0.1, 0.045, 0.088, 5.6],
-    [0.04, 0.47, 0.098, 0.085, 0.032, 0.074, 7.3],
-    [-0.042, 0.485, -0.09, 0.08, 0.03, 0.07, 8.8],
-    [-0.06, 0.42, 0.045, 0.062, 0.026, 0.055, 9.9],
+    [-0.172, 0.378, 0.008, 0.118, 0.046, 0.09, 1.2],
+    [0.162, 0.482, 0.05, 0.12, 0.048, 0.098, 2.7],
+    [-0.112, 0.585, -0.028, 0.09, 0.042, 0.078, 4.1],
+    [0.02, 0.655, 0.0, 0.1, 0.05, 0.088, 5.6],
+    [0.04, 0.47, 0.098, 0.085, 0.038, 0.074, 7.3],
+    [-0.042, 0.485, -0.09, 0.08, 0.036, 0.07, 8.8],
+    [-0.06, 0.42, 0.045, 0.062, 0.031, 0.055, 9.9],
   ];
   for (const [x, y, z, rx, ry, rz, seed] of pads) {
     const pad = mesh(buildFoliagePad(rx, ry, rz, seed), mats.foliage, 'pine-pad');
     pad.position.set(x, y, z);
     pad.rotation.y = seed * 0.7;
     inner.add(pad);
+    const lobe = mesh(buildFoliagePad(rx * 0.64, ry * 0.92, rz * 0.68, seed + 3.4), mats.foliage, 'pine-pad-lobe');
+    lobe.position.set(x + Math.cos(seed * 2.1) * rx * 0.42, y + ry * 0.3, z + Math.sin(seed * 2.1) * rz * 0.42);
+    lobe.rotation.y = seed * 1.4;
+    inner.add(lobe);
   }
 
-  // Instanced needle tips add a conifer fringe without heavy draw calls.
-  const needlesPerPad = 24;
-  const needleGeo = new THREE.ConeGeometry(0.0036, 0.042, 4);
-  needleGeo.translate(0, 0.021, 0);
+  // Instanced needle tufts add a dense conifer fringe without extra draw calls.
+  const needlesPerPad = 56;
+  const needleGeo = new THREE.ConeGeometry(0.003, 0.036, 5);
+  needleGeo.translate(0, 0.018, 0);
   const needles = new THREE.InstancedMesh(needleGeo, mats.needle, pads.length * needlesPerPad);
   needles.name = 'pine-needles';
   needles.castShadow = false;
@@ -761,15 +772,19 @@ function createPineBonsai(): THREE.Group {
   for (const [x, y, z, rx, ry, rz] of pads) {
     for (let k = 0; k < needlesPerPad; k++) {
       const a = rng() * TAU;
-      const rad = Math.sqrt(rng()) * 0.86;
+      const rad = Math.sqrt(rng()) * 0.98;
       const px = x + Math.cos(a) * rx * rad;
       const pz = z + Math.sin(a) * rz * rad;
-      const dome = Math.pow(1 - rad * rad, 0.55);
-      const py = y + ry * (0.55 + 0.45 * dome) + 0.004;
-      dir.set(Math.cos(a) * 0.75 + (rng() - 0.5) * 0.3, 1, Math.sin(a) * 0.75 + (rng() - 0.5) * 0.3).normalize();
+      const dome = Math.pow(Math.max(0, 1 - rad * rad), 0.55);
+      const py = y + ry * (0.34 + 0.56 * dome) + 0.002;
+      // Edge needles lean further outward for a fringed conifer silhouette.
+      const lean = 0.32 + 0.85 * rad + rng() * 0.25;
+      dir
+        .set(Math.cos(a) * lean + (rng() - 0.5) * 0.28, 0.58 + rng() * 0.55, Math.sin(a) * lean + (rng() - 0.5) * 0.28)
+        .normalize();
       dummy.position.set(px, py, pz);
       dummy.quaternion.setFromUnitVectors(up, dir);
-      const s = 0.8 + rng() * 0.55;
+      const s = 0.75 + rng() * 0.55;
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       needles.setMatrixAt(ni++, dummy.matrix);

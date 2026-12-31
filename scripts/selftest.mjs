@@ -160,6 +160,15 @@ async function main() {
           wgpuObjects.count === 6 && wgpuObjects.renderer === 'webgpu' && errors.length === 0,
           `placed ${wgpuObjects.count}, errors ${errors.length}${errors.length ? `: ${errors[0]}` : ''}`,
         );
+        const wgpuShot = await page.evaluate(() => {
+          const s = window.__zen.captureSave('wgpu-probe', true);
+          return { len: s.thumbnail?.length ?? 0, head: s.thumbnail?.slice(0, 23) ?? '' };
+        });
+        check(
+          'WebGPU: renderer produces real pixels (non-blank canvas snapshot of the lit scene)',
+          wgpuShot.len > 1000 && wgpuShot.head === 'data:image/jpeg;base64,',
+          `${wgpuShot.len} char JPEG thumbnail`,
+        );
       }
       await context.close();
     }
@@ -1020,6 +1029,100 @@ async function main() {
       } catch {
         /* temp cleanup is best-effort */
       }
+    }
+
+    // ── 7. Lighting presets + camera view presets ───────────────────────
+    if (PHASE >= 5) {
+      section('Lighting presets & camera views');
+      const lightingIds = await page.$$eval('#lighting-presets .light-card', (els) => els.map((e) => e.getAttribute('data-lighting')));
+      check(
+        'Lighting selector offers Morning, Noon, Golden Hour and Moonlit',
+        lightingIds.length === 4 && ['morning', 'noon', 'golden', 'moonlit'].every((id) => lightingIds.includes(id)),
+        lightingIds.join(', '),
+      );
+
+      const readPreset = () =>
+        page.evaluate(() => {
+          let lanternGlowNow = 0;
+          window.__zen.scene.getObjectByName('placed-objects')?.traverse((o) => {
+            if (o.isMesh && o.material && o.material.emissive && typeof o.material.emissiveIntensity === 'number' && o.material.emissive.getHex() !== 0) {
+              lanternGlowNow = Math.max(lanternGlowNow, o.material.emissiveIntensity);
+            }
+          });
+          return {
+            lighting: window.__zen.getLighting(),
+            sceneLighting: window.__zen.scene.userData.lighting,
+            active: document.querySelector('#lighting-presets .light-card.active')?.getAttribute('data-lighting'),
+            renderer: window.__zen.getRendererSettings(),
+            lanternGlow: lanternGlowNow,
+          };
+        });
+
+      const presets = {};
+      for (const id of ['morning', 'noon', 'golden', 'moonlit']) {
+        await page.click(`#lighting-presets .light-card[data-lighting="${id}"]`);
+        await page.waitForTimeout(170);
+        presets[id] = await readPreset();
+      }
+      check(
+        'Each lighting card applies its preset to the scene and shows the active state',
+        ['morning', 'noon', 'golden', 'moonlit'].every((id) => presets[id].lighting === id && presets[id].sceneLighting === id && presets[id].active === id),
+        Object.entries(presets).map(([k, v]) => `${k}:${v.active}`).join(', '),
+      );
+      const exposures = new Set(Object.values(presets).map((p) => p.renderer.exposure.toFixed(2)));
+      const sunLevels = new Set(Object.values(presets).map((p) => p.renderer.sunIntensity.toFixed(2)));
+      check(
+        'Presets vary key-light colour/intensity and exposure (not just a tint)',
+        exposures.size >= 3 && sunLevels.size >= 3,
+        `exposures ${[...exposures].join('/')}; sun intensities ${[...sunLevels].join('/')}`,
+      );
+      check(
+        'Renderer uses ACES tone mapping, PCF soft shadows, gradient backdrop and real shadow refresh',
+        Object.values(presets).every((p) => p.renderer.toneMapping === 4 && p.renderer.shadowType === 1 && p.renderer.shadowsEnabled === true && p.renderer.backgroundIsTexture === true),
+      );
+      check(
+        'Lantern windows glow brighter under Moonlit than Noon',
+        presets.moonlit.lanternGlow > presets.noon.lanternGlow + 0.3,
+        `noon ${presets.noon.lanternGlow.toFixed(2)} → moonlit ${presets.moonlit.lanternGlow.toFixed(2)}`,
+      );
+
+      // Restore a pleasant default for the camera checks.
+      await page.click('#lighting-presets .light-card[data-lighting="golden"]');
+      await page.waitForTimeout(150);
+
+      const camState = () =>
+        page.evaluate(() => ({
+          pos: window.__zen.camera.position.toArray(),
+          target: window.__zen.controls.target.toArray(),
+          active: document.querySelector('#camera-views button.active')?.getAttribute('data-view'),
+        }));
+      await page.click('#camera-views button[data-view="top"]');
+      await page.waitForTimeout(1050);
+      const camTop = await camState();
+      await page.click('#camera-views button[data-view="low"]');
+      await page.waitForTimeout(1050);
+      const camLow = await camState();
+      await page.click('#camera-views button[data-view="reset"]');
+      await page.waitForTimeout(1050);
+      const camReset = await camState();
+      const near = (a, b, eps = 0.03) => a.every((v, i) => Math.abs(v - b[i]) <= eps);
+      check(
+        'Top-Down preset moves the camera overhead for raking',
+        camTop.active === 'top' && near(camTop.pos, [0, 4.98, 0.24]) && near(camTop.target, [0, 0.09, 0.02]),
+        `pos (${camTop.pos.map((v) => v.toFixed(2)).join(', ')})`,
+      );
+      check(
+        'Low Angle preset moves the camera to a low grazing view',
+        camLow.active === 'low' && near(camLow.pos, [2.55, 1.02, 2.95], 0.08) && near(camLow.target, [0, 0.12, 0]),
+        `pos (${camLow.pos.map((v) => v.toFixed(2)).join(', ')})`,
+      );
+      check(
+        'Reset View preset returns to the default three-quarter view',
+        camReset.active === 'reset' && near(camReset.pos, [0, 3.3, 3.95], 0.08) && near(camReset.target, [0, 0.08, 0.02]),
+        `pos (${camReset.pos.map((v) => v.toFixed(2)).join(', ')})`,
+      );
+
+      check('No console errors across the complete interaction run', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
     }
 
     // ── further phases get appended below as the app grows ──────────────

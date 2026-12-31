@@ -24,7 +24,8 @@ interface Rig {
 }
 
 interface PresetConfig {
-  background: string;
+  /** Vertical backdrop gradient: [top colour, bottom colour]. */
+  background: [string, string];
   exposure: number;
   sun: { color: string; intensity: number; position: [number, number, number] };
   fill: { color: string; intensity: number; position: [number, number, number] };
@@ -33,42 +34,45 @@ interface PresetConfig {
   shadowRadius: number;
 }
 
+// Tuned against the Phase 5 realism screenshots: slightly lower key light and exposure
+// keeps the sand palette (#d9c9a3 / #b8a67e / #efe3c2) from clipping under ACES,
+// while hemisphere/ground fill preserves detail in shadows.
 const CONFIG: Record<LightingPreset, PresetConfig> = {
   morning: {
-    background: '#34312c',
-    exposure: 1.04,
-    sun: { color: '#ffe1bc', intensity: 2.6, position: [-3.4, 4.1, 3.0] },
-    fill: { color: '#c6d4e8', intensity: 0.42, position: [3.2, 2.4, -2.0] },
-    hemi: { sky: '#d8e0ec', ground: '#6d5b46', intensity: 0.62 },
-    ambient: { color: '#ffe9d2', intensity: 0.16 },
-    shadowRadius: 5,
+    background: ['#25231f', '#3b3630'],
+    exposure: 1.0,
+    sun: { color: '#ffe1bc', intensity: 2.2, position: [-3.4, 4.1, 3.0] },
+    fill: { color: '#c6d4e8', intensity: 0.38, position: [3.2, 2.4, -2.0] },
+    hemi: { sky: '#d8e0ec', ground: '#6d5b46', intensity: 0.56 },
+    ambient: { color: '#ffe9d2', intensity: 0.12 },
+    shadowRadius: 8,
   },
   noon: {
-    background: '#2e2b27',
-    exposure: 1.0,
-    sun: { color: '#fff2dc', intensity: 3.0, position: [2.4, 6.2, 2.2] },
-    fill: { color: '#c9d5e5', intensity: 0.36, position: [-3.0, 2.6, -2.2] },
-    hemi: { sky: '#dfe8f2', ground: '#8a7a62', intensity: 0.62 },
-    ambient: { color: '#fff4e4', intensity: 0.12 },
-    shadowRadius: 4,
+    background: ['#23211e', '#38332d'],
+    exposure: 0.98,
+    sun: { color: '#fff0d8', intensity: 2.3, position: [2.6, 6.0, 2.4] },
+    fill: { color: '#c9d5e5', intensity: 0.34, position: [-3.0, 2.4, -2.2] },
+    hemi: { sky: '#dfe8f2', ground: '#8a7a62', intensity: 0.5 },
+    ambient: { color: '#fff4e4', intensity: 0.08 },
+    shadowRadius: 8,
   },
   golden: {
-    background: '#322c25',
-    exposure: 1.06,
-    sun: { color: '#ffb066', intensity: 3.4, position: [-4.0, 2.3, 2.7] },
+    background: ['#221e1a', '#3f3329'],
+    exposure: 1.04,
+    sun: { color: '#ffb066', intensity: 2.95, position: [-4.0, 2.3, 2.7] },
     fill: { color: '#9bb1d8', intensity: 0.32, position: [3.0, 2.0, -2.4] },
-    hemi: { sky: '#e9b88f', ground: '#5b4535', intensity: 0.46 },
-    ambient: { color: '#ffd1a1', intensity: 0.12 },
-    shadowRadius: 6,
+    hemi: { sky: '#e9b88f', ground: '#5b4535', intensity: 0.42 },
+    ambient: { color: '#ffd1a1', intensity: 0.1 },
+    shadowRadius: 9,
   },
   moonlit: {
-    background: '#15181f',
-    exposure: 1.16,
-    sun: { color: '#a9c4f2', intensity: 1.45, position: [-2.8, 4.4, -2.2] },
-    fill: { color: '#6f86b8', intensity: 0.36, position: [3.2, 2.0, 2.8] },
-    hemi: { sky: '#33415e', ground: '#16171d', intensity: 0.62 },
-    ambient: { color: '#9fb4e0', intensity: 0.18 },
-    shadowRadius: 5,
+    background: ['#0e1117', '#1c2029'],
+    exposure: 1.18,
+    sun: { color: '#a9c4f2', intensity: 1.35, position: [-2.8, 4.4, -2.2] },
+    fill: { color: '#6f86b8', intensity: 0.38, position: [3.2, 2.0, 2.8] },
+    hemi: { sky: '#33415e', ground: '#16171d', intensity: 0.58 },
+    ambient: { color: '#9fb4e0', intensity: 0.16 },
+    shadowRadius: 8,
   },
 };
 
@@ -114,6 +118,41 @@ function ensureRig(scene: THREE.Scene): Rig {
   return rigGroup.userData.rig as Rig;
 }
 
+const backdropCache = new Map<string, THREE.CanvasTexture>();
+
+/**
+ * Smooth vertical studio-backdrop gradient (procedural canvas). Replaces the flat
+ * clear colour so the low-angle view has a soft horizon instead of a hard band,
+ * while keeping fog off.
+ */
+function getBackdrop(top: string, bottom: string): THREE.CanvasTexture {
+  const key = `${top}|${bottom}`;
+  const cached = backdropCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 16;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, top);
+    g.addColorStop(0.48, bottom);
+    g.addColorStop(1, bottom);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 16, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  backdropCache.set(key, tex);
+  return tex;
+}
+
 /**
  * Applies one of four lighting moods to the scene. Creates the light rig on
  * first use. Soft shadows use PCF filtering (three r188 replaced the old
@@ -123,7 +162,7 @@ export function applyLighting(scene: THREE.Scene, preset: LightingPreset): void 
   const cfg = CONFIG[preset] ?? CONFIG.noon;
   const rig = ensureRig(scene);
 
-  scene.background = new THREE.Color(cfg.background);
+  scene.background = getBackdrop(cfg.background[0], cfg.background[1]);
   scene.fog = null;
   scene.userData.lighting = preset;
   scene.userData.exposure = cfg.exposure;

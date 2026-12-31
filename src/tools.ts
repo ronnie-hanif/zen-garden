@@ -112,7 +112,7 @@ export function stampSpacingFor(tool: ToolId, settings: BrushSettings): number {
  */
 export function createObjectDepression(footprintRadius: number, strength = 1): BrushStamp {
   const footprint = clamp(footprintRadius, 0.05, 0.55);
-  const depth = clamp(0.0032 + footprint * 0.027, 0.004, 0.0125) * clamp(strength, 0.2, 1.5);
+  const depth = clamp(0.0037 + footprint * 0.031, 0.0045, 0.0145) * clamp(strength, 0.2, 1.5);
   return {
     radius: clamp(footprint * 1.42 + 0.018, 0.07, 0.8),
     depth,
@@ -136,27 +136,27 @@ export function createBrushStamp(tool: ToolId, angle: number, settings: BrushSet
       const halfSpan = ((tines - 1) / 2) * spacing;
       // Head radius wraps the outermost tines plus their shoulders; edge fades over the last 18%.
       const radius = clamp((halfSpan + spacing * 0.48) / 0.82, 0.075, 0.32);
-      return { radius, depth: 0.005, tines, spacing, angle, mode: 'groove' };
+      return { radius, depth: 0.0058, tines, spacing, angle, mode: 'groove' };
     }
     case 'round-rake': {
       const radius = clamp(0.1 + 0.1 * w, 0.13, 0.31);
-      return { radius, depth: 0.0048, spacing, angle: 0, mode: 'groove', pattern: 'rings' };
+      return { radius, depth: 0.0054, spacing, angle: 0, mode: 'groove', pattern: 'rings' };
     }
     case 'smooth': {
       return { radius: clamp(0.16 * w, 0.1, 0.28), depth: 0.62, mode: 'smooth' };
     }
     case 'stick': {
       const radius = clamp(0.07 * w, 0.05, 0.11);
-      return { radius, depth: 0.0068, spacing: clamp(0.0112 * w, 0.006, 0.02), angle, mode: 'line' };
+      return { radius, depth: 0.0074, spacing: clamp(0.0112 * w, 0.006, 0.02), angle, mode: 'line' };
     }
     case 'mound': {
-      return { radius: clamp(0.16 * w, 0.1, 0.3), depth: 0.0017, mode: 'raise', angle };
+      return { radius: clamp(0.16 * w, 0.1, 0.3), depth: 0.0018, mode: 'raise', angle };
     }
     case 'pattern': {
       const radius = clamp(0.27 * w, 0.19, 0.36);
       return {
         radius,
-        depth: 0.0048,
+        depth: 0.0055,
         spacing,
         mode: 'groove',
         pattern: settings.pattern,
