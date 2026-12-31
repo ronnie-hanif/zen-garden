@@ -1235,3 +1235,36 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **FPS cost per technique (look harness 1440x900, forced WebGL):** M30 baseline 100 top / 100 low. L1b detail-7 displacement: -6.4 top / -2.9 low (after capture 93.5/95.2; selftest 95.1 idle/94.0 raking). L2b clumps: +0.9/+1.5 (94.4/93.7). L3b moss 3D clumps: -0.6/+0.3 (93.6/93.7). L5 glint/petals: 0. L6 trunk: 0. L7 silhouettes/haze: ~-2.0 low (100 -> 98; top 0). Final cumulative look harness Noon **94.7/93.2** (Total cost ~5.3 top / 6.8 low, within <=10 FPS per technique and total; FPS >=55; selftest final 95.0 idle / 94.7 raking).
 - **Final selftest count:** **114/114**.
 - **Reset pair/delegation accounting:** Half 1 reset pair **D13** (@strata-coder L1b writer) + **D14** (@strata-reviewer baseline gap audit) logged, same parallel block, disjoint scopes, verified yes (2 tasks). Half 2 pair **D11/D12** from Look Pass remain logged/verified; **D15** (@strata-reviewer authoritative L8 scoring) logged/verified = 3 tasks in Half 2. All gates run only while subagents idle; all subagents available (no LOCAL UNAVAILABLE).
+
+---
+
+## ART CORRECTION PASS - A1-A5 (unattended; look only, mechanics untouched)
+
+**Scoring rule change:** @vision-reviewer is the ONLY visual scorer from this pass on (A4 + A5). Main agent does NOT self-score visuals. @strata-reviewer is code-review ONLY (never image scoring). L4 baseline 2.79 and L8 baseline 2.59 are reference baselines. FPS floor 55; cumulative budget >= 90 FPS at 1440x900; gates only while subagents idle.
+
+### A1 - TARGET (written before code)
+- **Loop:** A1 (ROCK FORM — cut high-frequency displacement ~70%, fine detail to texture, halve speckle contrast, gentle tonal drift).
+- **Baseline before code:** production `screenshots/look-A1-before-noon-*` captured from current build (11/11 hero, zero errors, topFps 94.5 / lowFps 91.9).
+- **PARTY DECISION (A1 classification):** low-frequency large form = broad weight 0.18 (freq 1.0) + mid 0.10 (freq 2.1); high-frequency detail = fine 0.06 (freq 4.4) + micro 0.04 (freq 8.7) + crease 0.04 (freq 3.1). Cut high-frequency amplitudes ~70% -> fine **0.018**, micro **0.012**, crease **0.012**; new total envelope **0.322 unit radius** (was 0.42) = **±0.0886 m** on the 0.55 m boulder (was ±0.116 m). Low form kept 0.28 sum; detail from stone texture/normal instead of geometry.
+- **PARTY DECISION (A1 texture contrast):** halve stone speckle contrast in `createStoneTextures`: n3 speck 30 -> **15**, pore speck 14 -> **7**; halve mineral fleck deltas (+26 -> +13, -22 -> -11, +10 -> +5) and channel multipliers closer to neutral; gentler tonal drift: dark base endpoints (101,105,110) -> **(114,118,122)**, crack darkening factor 0.62 -> **0.38**, pore darkening 0.62 -> **0.78**, lichen mix 0.55 -> **0.32**, normal derivative strength 4.4 -> **3.8** (still textured but calmer). Fine surface detail stays in map/normal/roughness.
+- **Files:** `src/objects.ts` (`rockLayeredNoise` only) + `src/procedural.ts` (`createStoneTextures` only). No sand/moss/branch/mechanics changes.
+- **Visual proof:** embed same-camera before/after pair `look-A1-before-noon-closeup-rock.png` vs `look-A1-after-noon-closeup-rock.png` (plus top/low clean) in LOOP.md; screenshots from production build.
+- **Gate:** build PASS; selftest **114/114**; FPS >= 90 cumulative at 1440x900; zero errors; commit `A1: ...`.
+- **Pair (Art half A1-A2):** @strata-coder writer (A1 only: `src/objects.ts` + `src/procedural.ts`) + @strata-reviewer read-only code review (disjoint: `src/main.ts`, `src/sand.ts`, `scripts/look-shots.mjs` — sand untouched, same-camera proof harness, contracts), one parallel block, gates only after both idle.
+
+#### Art Half-1 pair cycle - D16 / D17 (invoked together in ONE parallel block)
+
+- **D16 - `@strata-coder` (writer, A1 only, `src/objects.ts` + `src/procedural.ts`):** session `ses_d31b09dd0ffeAxJ65USMzUS9B2`, completed. **Result:** `rockLayeredNoise` weights 0.18/0.10/0.018/0.012/0.012 (envelope ±0.322 unit, ±0.0886 m on 0.55 m rock; hf cut 70%); `createStoneTextures` speckle 30/14 -> 15/7, flecks 26/22/10 -> 13/11/5 with gentler channels, dark endpoints (101,105,110) -> (114,118,122), crack dark term 0.62->0.39, lichen 0.55->0.32, pore 0.62->0.78, normal strength 4.4->3.8; no other files changed; no gates run. Flagged new dark endpoint #72767a slightly lighter than ART SPEC #6f7276 for gentle drift.
+- **D17 - `@strata-reviewer` (read-only CODE review ONLY; disjoint `src/main.ts`, `src/sand.ts`, `src/lighting.ts`, `scripts/look-shots.mjs`; did not read objects/procedural or images):** session `ses_d31b09dcaffeCvAcXdmAm0sAhe`, completed. **Result: PASS with RISKS.** No correctness/contract bugs; proof harness uses production dist + same fixed cameras/garden; sand wiring independent of stone edits. Risks: R1 shared procedural.ts helper risk for sand path (writer only touched createStoneTextures - verified); R2 harness logs heroPlaced/errors without hard assert (main verifies 11/11 + errors [] each run); R3 harness reports FPS without gate (main checks >=90); R4 no renderer assertion (forced ?renderer=webgl deterministic).
+- **Main verification:** read full diff (only rockLayeredNoise + createStoneTextures; createSandTextures untouched; AGENTS.md/LOOP preexisting/own changes only); verified heroPlaced 11/11, errors [], beforeFps 94.5/91.9 -> afterFps 95.0/92.8; selftest 114/114. **PARTY DECISION (A1 palette):** accept dark endpoint #72767a (114/118/122) as gentle tonal drift within stone grey family; ART SPEC comment still cites #6f7276; no further change.
+
+### A1 - PASS: Low-frequency rock form + calmer stone texture
+- **Targets met:** low-frequency broad 0.18 + mid 0.10 kept; high-frequency fine 0.018 / micro 0.012 / crease 0.012 (each -70%); total envelope 0.322 unit radius = ±0.0886 m on 0.55 m boulder; rock speckle halved (15/7), mineral fleck deltas halved, tonal endpoints gentler (114/118/122), crack darkening 0.39, lichen 0.32, normal 3.8. Detail-7 counts/UV/normalization/dimensions unchanged (selftest M round 0.320 / L flat 0.550).
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![A1 before close-up rock](screenshots/look-A1-before-noon-closeup-rock.png)
+![A1 after close-up rock](screenshots/look-A1-after-noon-closeup-rock.png)
+
+- **Visual change:** after boulder keeps large low-frequency form with much calmer surface/less crumpled high-frequency relief; stone albedo reads gentler grey with less harsh speckle; fine detail remains in texture/normal; no geometry/facet regression.
+- **FPS per loop:** look harness before 94.5 top / 91.9 low -> after **95.0 top / 92.8 low** (+0.5/+0.9, cumulative >=90); selftest Idle 95.0 FPS / raking 94.6 FPS; build PASS (JS 737.39 kB); selftest **114/114**; zero console errors.
+- **Verdict:** PASS.

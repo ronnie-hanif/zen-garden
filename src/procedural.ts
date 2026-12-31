@@ -574,33 +574,33 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       const crack = clamp01(veinA * 0.9 + veinB * 0.55 + smoothstep(0.72, 0.9, n2) * 0.14);
       // Base stone grey with darker slate crevices (ART SPEC #8a8d90 base, #6f7276 dark,
       // #7d8b6a mossy tint); cracks push into charcoal crevices like Frame 1's boulder.
-      const dark = clamp01((n2 - 0.42) * 1.65 + (n1 - 0.5) * 0.7 + crack * 0.62);
-      let r = lerp(138, 101, dark);
-      let g = lerp(141, 105, dark);
-      let b = lerp(144, 110, dark);
+      const dark = clamp01((n2 - 0.42) * 1.65 + (n1 - 0.5) * 0.7 + crack * 0.39);
+      let r = lerp(138, 114, dark);
+      let g = lerp(141, 118, dark);
+      let b = lerp(144, 122, dark);
       // Per-channel mineral flecks (quartz / feldspar / iron) + fine tonal grain.
-      let speck = (n3 - 0.5) * 30 + (pore - 0.5) * 14;
+      let speck = (n3 - 0.5) * 15 + (pore - 0.5) * 7;
       if (mineral < 0.032) {
-        speck += 26;
-        r *= 0.985;
-        g *= 1.02;
-        b *= 1.06;
+        speck += 13;
+        r *= 0.995;
+        g *= 1.01;
+        b *= 1.03;
       } else if (mineral > 0.966) {
-        speck -= 22;
-        r *= 0.93;
-        g *= 0.9;
-        b *= 0.86;
+        speck -= 11;
+        r *= 0.965;
+        g *= 0.95;
+        b *= 0.93;
       } else if (mineral > 0.928) {
-        speck += 10;
-        r *= 1.06;
-        g *= 0.99;
-        b *= 0.88;
+        speck += 5;
+        r *= 1.03;
+        g *= 0.995;
+        b *= 0.94;
       }
       r += speck;
       g += speck * 0.97;
       b += speck * 0.92;
       // Sparse pale sage lichen crusts in the crevices.
-      const lichen = smoothstep(0.84, 0.93, hash2(x, y, seed + 61)) * smoothstep(0.35, 0.7, n1) * 0.55;
+      const lichen = smoothstep(0.84, 0.93, hash2(x, y, seed + 61)) * smoothstep(0.35, 0.7, n1) * 0.32;
       r = lerp(r, 156, lichen);
       g = lerp(g, 164, lichen);
       b = lerp(b, 134, lichen);
@@ -610,7 +610,7 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       g = lerp(g, 139, moss);
       b = lerp(b, 106, moss);
       if (pore < 0.03) {
-        const k = 0.62;
+        const k = 0.78;
         r *= k;
         g *= k;
         b *= k;
@@ -627,8 +627,8 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 4.4;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 4.4;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 3.8;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 3.8;
       let nx = -dx;
       let ny = dy;
       let nz = 1;

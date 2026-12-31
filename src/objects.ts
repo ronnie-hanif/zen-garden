@@ -414,9 +414,9 @@ function rockNoise(x: number, y: number, z: number, seed: number): number {
 /**
  * Multi-octave ridged noise for smooth boulder displacement (round/flat).
  * Uses rockNoise at five frequencies (broad/mid/fine/micro/ridged-crease) plus
- * a ridged central crease term. Amplitude envelope is ±0.42 unit radii
- * (0.42 = sum of absolute weights: 0.18 + 0.10 + 0.06 + 0.04 + 0.04).
- * On the 0.55 m boulder (nominal x-radius 0.275 m) the envelope is ±0.116 m
+ * a ridged central crease term. Amplitude envelope is ±0.322 unit radii
+ * (0.322 = sum of absolute weights: 0.18 + 0.10 + 0.018 + 0.012 + 0.012).
+ * On the 0.55 m boulder (nominal x-radius 0.275 m) the envelope is ±0.0886 m
  * before normalization. Flat boulders reuse the same function with the existing
  * gentler factor (* 0.85).
  */
@@ -426,8 +426,8 @@ function rockLayeredNoise(x: number, y: number, z: number, seed: number): number
   const fine = rockNoise(x * 4.4, y * 4.4, z * 4.4, seed + 9); // freq 4.4
   const micro = rockNoise(x * 8.7, y * 8.7, z * 8.7, seed + 17); // freq 8.7
   const crease = 1 - 2 * Math.abs(rockNoise(x * 3.1, y * 3.1, z * 3.1, seed + 12)); // ridged central crease, freq 3.1
-  // Amplitude envelope: 0.18 + 0.10 + 0.06 + 0.04 + 0.04 = 0.42 (±0.42 unit radii)
-  return 0.18 * broad + 0.10 * mid + 0.06 * fine + 0.04 * micro + 0.04 * crease;
+  // Amplitude envelope: 0.18 + 0.10 + 0.018 + 0.012 + 0.012 = 0.322 (±0.322 unit radii)
+  return 0.18 * broad + 0.10 * mid + 0.018 * fine + 0.012 * micro + 0.012 * crease;
 }
 
 interface RockLook {
@@ -479,7 +479,7 @@ function buildRockGeometry(
   // keep facets: detail 2, non-indexed, source normal/uv retained, flat per-face normals.
   // detail 7 per smooth rock body: 1,280 triangles, 3,840 non-indexed vertices,
   // 642 merged unique vertices (verified with three.js mergeVertices at 1e-4).
-  // Displacement envelope ±0.42 unit radii = ±0.116 m
+  // Displacement envelope ±0.322 unit radii = ±0.0886 m
   // on the 0.55 m boulder (nominal x-radius 0.275 m) before normalization.
   const detail = shape === 'jagged' ? 2 : 7;
   const src = new THREE.IcosahedronGeometry(1, detail);
