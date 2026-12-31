@@ -387,6 +387,21 @@ function rockNoise(x: number, y: number, z: number, seed: number): number {
   );
 }
 
+/**
+ * Multi-octave ridged noise for smooth boulder displacement (round/flat).
+ * Uses rockNoise at three frequencies (broad/mid/fine) plus a ridged term
+ * (abs of the fine octave) to add sharp creases on top of smooth noise.
+ * Amplitudes are tuned to match the existing two-term displacement so the
+ * final normalized size stays within the art-spec tolerance.
+ */
+function rockLayeredNoise(x: number, y: number, z: number, seed: number): number {
+  const broad = rockNoise(x, y, z, seed);
+  const mid = rockNoise(x * 2.1, y * 2.1, z * 2.1, seed + 4);
+  const fine = rockNoise(x * 4.3, y * 4.3, z * 4.3, seed + 9);
+  const ridged = Math.abs(fine) * 0.32;
+  return 0.16 * broad + 0.07 * mid + 0.32 * ridged;
+}
+
 interface RockLook {
   seed: number;
   /** 0..1 how much integrated moss grows on the upper faces (patchy, procedural). */
@@ -429,10 +444,18 @@ function buildRockGeometry(
   tintWarm: [number, number, number],
   tintCool: [number, number, number],
 ): THREE.BufferGeometry {
-  // IcosahedronGeometry is non-indexed. Smooth boulders merge shared vertices first so
-  // computeVertexNormals gives soft rounded shading; jagged rocks keep facets.
-  const src = new THREE.IcosahedronGeometry(1, shape === 'jagged' ? 2 : 4);
-  const geo = shape === 'jagged' ? src : mergeVertices(src, 1e-4);
+  // Smooth boulders (round/flat) use a finer icosphere (detail 5) and merge shared
+  // vertices so computeVertexNormals gives soft rounded shading; the source's per-face
+  // normal/uv are dropped before merging and regenerated after displacement so the
+  // stone maps (map/normalMap/roughnessMap) map onto the new geometry. Jagged rocks
+  // keep facets: detail 2, non-indexed, source normal/uv retained, flat per-face normals.
+  const detail = shape === 'jagged' ? 2 : 5;
+  const src = new THREE.IcosahedronGeometry(1, detail);
+  const geo = shape === 'jagged' ? src : (() => {
+    src.deleteAttribute('normal');
+    src.deleteAttribute('uv');
+    return mergeVertices(src, 1e-4);
+  })();
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const scales: [number, number, number] =
     shape === 'round' ? [1.0, 0.64, 0.86] : shape === 'flat' ? [1.22, 0.36, 0.94] : [1.0, 0.84, 0.9];
@@ -449,10 +472,13 @@ function buildRockGeometry(
     const dz = oz / len;
     let n: number;
     if (shape === 'round') {
-      n = 0.15 * rockNoise(dx * 1.55, dy * 1.55, dz * 1.55, seed) + 0.06 * rockNoise(dx * 3.2, dy * 3.2, dz * 3.2, seed + 4);
+      // Multi-octave ridged displacement: broad/mid/fine + ridged creases.
+      n = rockLayeredNoise(dx * 1.55, dy * 1.55, dz * 1.55, seed);
     } else if (shape === 'flat') {
-      n = 0.12 * rockNoise(dx * 1.4, dy * 1.4, dz * 1.4, seed) + 0.045 * rockNoise(dx * 3.1, dy * 3.1, dz * 3.1, seed + 4);
+      // Gentler ridged displacement for flat boulders (lower amplitude).
+      n = rockLayeredNoise(dx * 1.4, dy * 1.4, dz * 1.4, seed) * 0.85;
     } else {
+      // Jagged keeps the existing two-term displacement unchanged.
       n = 0.34 * rockNoise(dx * 1.35, dy * 1.35, dz * 1.35, seed) + 0.12 * rockNoise(dx * 3.6, dy * 3.6, dz * 3.6, seed + 4);
     }
     const f = 1 + n;
@@ -462,6 +488,25 @@ function buildRockGeometry(
     pos.setXYZ(i, px, py, pz);
     if (py < minY) minY = py;
     if (py > maxY) maxY = py;
+  }
+
+  // Regenerate spherical UVs for smooth boulders (round/flat) after displacement.
+  // The source UVs were deleted before mergeVertices, so we regenerate using the
+  // spherical formula on the displaced positions to keep the stone maps aligned.
+  if (shape !== 'jagged') {
+    const uvArr = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const len = Math.hypot(px, py, pz);
+      const u = Math.atan2(pz, px) / TAU + 0.5;
+      const v = Math.asin(clamp(py / len, -1, 1)) / Math.PI + 0.5;
+      uvArr[i * 2] = u;
+      uvArr[i * 2 + 1] = v;
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    geo.getAttribute('uv').needsUpdate = true;
   }
 
   // Compress the underside into a flatter seated base (bottom ~12% of the height).
@@ -534,6 +579,27 @@ function buildRockGeometry(
     colors[i * 3 + 2] = clamp(b, 0.05, 1.35);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (shape !== 'jagged') {
+    // Seam-safe spherical UVs: expand to non-indexed after smooth normals/colours are
+    // computed so each triangle crossing the atan2 seam can unwrap its low U by +1
+    // (tileable stone textures), avoiding the smeared strip across the seam.
+    const expanded = geo.toNonIndexed();
+    const uvAttr = expanded.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uvAttr.count; i += 3) {
+      const u0 = uvAttr.getX(i);
+      const u1 = uvAttr.getX(i + 1);
+      const u2 = uvAttr.getX(i + 2);
+      if (Math.max(u0, u1, u2) - Math.min(u0, u1, u2) > 0.5) {
+        if (u0 < 0.5) uvAttr.setX(i, u0 + 1);
+        if (u1 < 0.5) uvAttr.setX(i + 1, u1 + 1);
+        if (u2 < 0.5) uvAttr.setX(i + 2, u2 + 1);
+      }
+    }
+    uvAttr.needsUpdate = true;
+    expanded.computeBoundingBox();
+    expanded.computeBoundingSphere();
+    return expanded;
+  }
   return geo;
 }
 

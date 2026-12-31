@@ -961,3 +961,30 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
   - **M-commits:** M1 `9cbafe5`, M2 `4fd7d9b`, M3 `9f9546c`, M4 `5c241a0`, M5 `7cbb7d7`, M6 `3b8907c`, M7 `d2d478f`, M8 `79895d9`, M9 `399e85e`, M10 `ad8c606`, M11 `8a7bfac`, M12 `8aedde6`, M13 `239c649`, M14 `4bf42a5`, M15 `eb32252`, M16 `218a9f8`, M17 `dcd22b3`, M18 `30b1d53`, M19 `fc25f46`, M20 `9c24c2f`, M21 `d7bda9c`, M22 `5bdea3a`, M23 `fd04cf5`, M24 `583659d`, M25 `7117154`, M26 `044ee72`, M27 `e68a0ed`, M28 `0dd4ebb`, M29 `6cc41ea`, M30 = this commit (`M30: final checkpoint scoring, perf and README`).
   - **Backlog:** exhausted at M30 (DONE - no filler).
 - **Verdict:** PASS. M30 final checkpoint complete; 30-loop program DONE.
+
+---
+
+## LOOK PASS - L1-L8 (player order, Dec 31 2026; look only, mechanics untouched)
+
+**Baseline (M30 final):** Noon gate 4.20 (Top 4.28 / Low 4.12), Stone PBR 4.0/4.0, FPS 100 idle/raking + 100 realism. **Reference:** `docs/concepts/Gemini_Generated_Image_c3d5342a996dab1e__1.jpg` (Frame 1 rake close-up: dark rough boulder with clumpy 3D moss on top, sparkly cream sand, blossom/petals). **Rules:** procedural only, no new deps, one technique per loop, target logged first, production-build screenshots each loop (0.3 m close-up + hero Top-Down + Low Angle), build + selftest 114/114, FPS >= 55 (simplify if >~10 FPS cost), commit per PASS `L<N>: ...`; mechanics and parked AGENTS items untouched.
+
+### L1 - TARGET (written before code/checks)
+- **Loop:** L1 (rock geometry: displacement + smooth normals).
+- **One technique:** rebuild round/flat rock geometry in `src/objects.ts` as a single fully merged indexed smooth mesh: strip per-face normal/uv before merging (issue: current `mergeVertices` over duplicated normals/UVs leaves faceting), add multi-octave organic displacement + crevices at higher tessellation, regenerate spherical UVs/winding, recompute smooth vertex normals, then keep the existing exact longest-dimension normalization and pebble/footprint rules. No material, moss, lighting, or mechanics changes.
+- **Measurable check:** production-build look shots (`look-L1-*`: 0.3 m rock close-up + hero Top-Down + Low Angle) show smooth, rounded, non-faceted rock silhouettes/normals vs baseline; hard dimensions still pass selftest; build PASS; selftest **114/114**; FPS >= 55 (cost <= 10 FPS); zero console errors.
+- **Half 1 delegation:** run @strata-coder writer (L1 `src/objects.ts`) + @strata-reviewer read-only (`src/procedural.ts` stone/moss review vs Frame 1, no edits) in one parallel pair block; gates only after both idle; log both.
+
+#### Half-1 pair cycle - D9 / D10 (invoked together in ONE parallel block)
+
+- **D9 - `@strata-coder` (writer, `src/objects.ts` ONLY):** session `ses_d328a83bfffeLsTC9poQSn4ARK`, completed. Task: L1 rock geometry — smooth indexed high-subdivision round/flat rocks, multi-octave displacement, smooth normals, keep exact sizes/pebbles/jagged path. **Result:** added `rockLayeredNoise` (L390-403), detail 5 + delete normal/uv before `mergeVertices` (L452-458), layered displacement (L474-483), regenerated spherical UVs (L493-509); jagged path unchanged; paint vertex colours/UV/color preserved. Coder self-reported build PASS + selftest 114/114 (noted; main re-ran gate after both idle).
+- **D10 - `@strata-reviewer` (read-only `src/procedural.ts` + Frame 1 audit, disjoint from coder):** session `ses_d328a83bdffew0M0ORer6Vf0y5`, completed. **Result: ISSUES/RECOMMENDATIONS (no active bugs).**
+  - Real palette deviation: `createMossTextures` L697-699 emits `#587c3f -> #7c9458` vs spec `#5f7a45 -> #74905a`; stone/bamboo palettes compliant; sand base `#ddcfab` is documented soft lean.
+  - Gaps: stone has no crack/vein layer and uses identical per-channel speck (L519-531); moss texture tufts are per-pixel hash noise (L695/L705) not structured clumps; weak default `mossy=0.12` (object call out of scope).
+  - Recommendations for L2/L3: add crack/vein + per-channel mineral flecks to stone; structured clump domes in moss height; volume/contact shadow is geometry territory; all textures are one-time startup cost (no FPS risk). No edits/builds/selftests.
+- **Main verification:** read `git diff -- src/objects.ts` (only coder file + my seam-safe UV follow-up) and both reports; reviewed L1 production screenshots; re-ran build + selftest **114/114** after both idle. `SELF-DONE: seam-safe spherical UV unwrap at end of buildRockGeometry (expanded non-indexed triangles unwrap low U by +1 at atan2 seam) after coder output; small geometry polish in same L1 technique`. Fixed `scripts/look-shots.mjs` close-up rock camera distance (was too close/inside surface).
+
+### L1 - PASS: Smooth displaced rock geometry replaces low-poly faceting
+- **Technique (ONE):** rock geometry only — smooth merged indexed round/flat boulders with multi-octave ridged displacement + seam-safe UV unwrap + smooth recomputed normals; jagged rocks remain faceted; dimensions preserved. No material/moss/lighting/mechanics changes.
+- **Production screenshots:** `screenshots/look-L1-noon-{top,low,closeup-rock,closeup-moss,closeup-sand}.png` (+ clean top/low) via `ZEN_LOOP=L1 ZEN_LIGHTING=noon node scripts/look-shots.mjs`; 11/11 hero objects, zero console errors. Close-up rock: rounded boulder silhouette, continuous smooth shading with layered surface bumps instead of planar facets; close-up moss: smooth boulder with moss patch still flat (queued L2/L3); Top-Down/Low Angle: rocks read as rounded boulders (large round rock notably smoother). Natural boulder planes remain; no visible sharp faceting.
+- **Metrics:** look harness `topFps=100`, `lowFps=100` (baseline 100/100 -> **0 FPS cost**); selftest Idle 100 FPS / raking 100 FPS; build PASS (JS 724.89 kB); selftest **114/114** (rock dimensions M round 0.320 m, L flat 0.550 m; zero console errors).
+- **Verdict:** PASS. Half-1 delegations D9/D10 logged (2 tasks, parallel same block, disjoint scopes, verified yes).
