@@ -18,7 +18,7 @@ npm run dev        # http://localhost:5173
 | `npm run dev` | Vite dev server on port **5173** (strict port). |
 | `npm run build` | Strict TypeScript check (`tsc --noEmit`) + production build to `dist/`. |
 | `npm run preview` | Serves the production `dist/` build on port **4173**. |
-| `npm run selftest` | Build must exist first; starts a private preview and drives it in headless Chromium. **113 checks.** |
+| `npm run selftest` | Build must exist first; starts a private preview and drives it in headless Chromium. **114 checks.** |
 | `node scripts/realism-shots.mjs` | Re-creates the curated hero garden and writes Top-Down / Low Angle / close-up screenshots to `screenshots/` (env: `ZEN_LOOP`, `ZEN_LIGHTING`). |
 
 Requires Node 20+ and a Chromium-based browser for tests (the selftest looks for Playwright's browser, agent-browser's Chrome, then system Chrome/Edge; override with `CHROME_PATH`).
@@ -104,7 +104,7 @@ The **Garden** panel is always available in the right sidebar (scroll if the pan
   4. **Stick** — single freehand groove with raised shoulders.
   5. **Mound** — overlapping raise stamps build a smooth hill.
   6. **Pattern Stamp** — Wave, Spiral and Straight-Lines medallions with real depth.
-- **Object depressions:** placing a rock, lantern, tree, basin, bridge, fence or stepping stones presses a size-scaled basin stamp (bowl + displaced rim) into the sand; moving an object stamps a new basin at the resting place. Moss produces only a whisper of compression.
+- **Object depressions:** placing any library object presses a size-scaled basin stamp (bowl + displaced rim, ~8 mm deep at strength 1, radius = footprint x 1.15; basin stamps cap at 0.95 m so scaled bridges/stepping stones/fences are not truncated) into the sand; moving an object stamps a fresh basin at the resting place.
 - **Shading:** procedural sand albedo / normal / roughness textures (generated at startup, tiled at 6×4 / 10×7 / 7×5, anisotropy 12) plus per-vertex palette shading from height, local curvature and a two-cell cavity term (`#b8a67e` groove → `#d9c9a3` base → `#efe3c2` ridge). Analytic heightfield normals are updated only inside the dirty rectangle of each stamp, so continuous raking stays fast.
 - History: 32 undo steps, strokes grouped per drag, redo stack, undoable reset. Compressed save format: 0.02 mm quantization → zigzag delta varints → optional byte RLE → base64 (`ZG1:`); round-trips byte-identically on the quantization grid.
 
@@ -150,9 +150,9 @@ Every dimension above is asserted by the selftest via exact vertex-bounds auditi
 
 Measured by `npm run selftest` in headless Chromium (Chrome 159, 1440×900, DPR 1, forced-WebGL hardware path, 7 placed objects, 256² sand mesh):
 
-- **Idle garden:** ≈ 93–94 FPS across runs (60 FPS target met).
-- **Continuous raking stress** (one 7-tine stamp + one sand-mesh dirty-rect sync every rendered frame for 2.5 s): ≈ 87–93 FPS across runs (budget floor 55 FPS).
-- Realism harness at 1440×900 with 11 objects under the curated garden: ≈ 94–95 FPS Top-Down and Low Angle.
+- **Idle garden:** ≈ 94–100 FPS across runs (60 FPS target met); M30 final gate 100 FPS.
+- **Continuous raking stress** (one 7-tine stamp + one sand-mesh dirty-rect sync every rendered frame for 2.5 s): ≈ 87–100 FPS across runs (budget floor 55 FPS); M30 final gate 100 FPS.
+- Realism harness at 1440×900 with 11 objects under the curated garden: 100 FPS Top-Down and Low Angle under Noon, Golden Hour and Moonlit (M30).
 
 Perf measures that make this hold up:
 - Dirty-rectangle sand updates: a local brush stamp updates roughly 1–3k vertices instead of all 65,536; full-grid rebuilds happen only on undo/redo/reset/load.
@@ -190,7 +190,7 @@ src/world.ts                 Ethereal world dressing: silhouette rings, overhang
 src/particles.ts             slow drifting atmosphere particles (petals / dust / fireflies)
 src/audio.ts                 procedural WebAudio wind + chimes + soft sand-stroke whisper (default off)
 src/style.css                frosted-glass earth-tone HUD styling, Zen Mode fade, responsive adjustments, reduced-motion support
-scripts/selftest.mjs         headless gate: 113 checks across WebGPU + forced WebGL, sand, tools, Build Mode, save/gallery, lighting, perf, audio, ethereal pass
+scripts/selftest.mjs         headless gate: 114 checks across WebGPU + forced WebGL, sand, tools, Build Mode, save/gallery, lighting, perf, audio, ethereal pass
 scripts/realism-shots.mjs    curated hero garden screenshot harness
 LOOP.md                      phase log, decisions, gates, realism scores, final summary
 AGENTS.md                    project brief and contracts (unchanged)

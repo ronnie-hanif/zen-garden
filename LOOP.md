@@ -915,3 +915,49 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=100`, `idleFps=99.7`, `errors=[]`; `polish.hint` non-empty (Rake hint above); `unlabeledButtons=0`; `canvasLabel="Zen sand garden tray view"`; tabs `mode-rake aria-selected=false`, `mode-build aria-selected=true` (both role=tab in index.html L35-47); `focusables=53`; renderer `WebGL 2 · forced`; fps 100. CSS audit D8: focus-visible outline (L69-73), reduced-motion rule (L1569-1577), gallery dialog aria-modal/aria-labelledby (index L178), loading/toast aria-live (L19/L175), sound-toggle aria-pressed (L51).
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; zero console errors).
 - **Verdict:** PASS. No code change needed.
+
+### M30 - TARGET (written before checks/code)
+- **Loop:** M30 (Block C final checkpoint: perf, selftest, six-line scoring under Noon gate + Golden/Moonlit supplementary, README + summary).
+- **One check:** capture final hero-garden Top-Down, Low Angle and 0.32 m close-up under Noon (gate) and Golden/Moonlit (supplementary) via `realism-shots.mjs`; score six-line rubric 1-5 honestly; verify perf (selftest idle >= 60 / raking >= 55, realism top/low >= 55), build + selftest **114/114**, README updated to final state (114 checks, D036 basin cap facts), and final program summary logged; fix only if screenshot regression or stale docs found.
+- **Measurable check:** `ZEN_LOOP=m30-{noon,golden,moonlit} ZEN_LIGHTING=... node scripts/realism-shots.mjs` -> 11/11 hero objects placed, zero console errors, top/low FPS >= 55 for all three; build PASS; selftest **114/114**; final checkpoint tables logged; Noon gate average >= 4.0; M-commit log complete M1-M30.
+
+### M30 - FINAL CHECKPOINT (perf, selftest, scoring Noon + Golden/Moonlit supplementary, README + summary) - PASS
+- **TARGET:** final hero screenshots under Noon (gate) and Golden/Moonlit (supplementary), six-line 1-5 scoring, perf gate, 114/114 selftest, README + final summary; fix only on regression/stale docs.
+- **Screenshots:** `screenshots/m30-noon-{top,low,top-clean,low-clean,closeup}.png`, `m30-golden-{top,low,top-clean,low-clean,closeup}.png`, `m30-moonlit-{top,low,top-clean,low-clean,closeup}.png` via `ZEN_LOOP=m30-{noon,golden,moonlit} ZEN_LIGHTING=... node scripts/realism-shots.mjs`; all 11/11 hero objects placed, zero console errors. Noon: crisp rake/ring/spiral/wave medallions, moss-under-rock, basin water, pine/branch shadow, pale sage hills dissolved by haze, grainy 0.32 m close-up. Golden: warm amber light/long shadows, blossom branch + petals, glowing lantern, pastel mauve/peach horizon. Moonlit: cool slate night, lit lantern + warm fireflies, cool blue sand, silhouettes dissolved in night haze.
+- **FPS (realism harness):** Noon Top-Down 100.0 / Low Angle 100.1; Golden 100.0 / 100.0; Moonlit 100.0 / 100.0; all zero errors.
+- **Final gate:** `npm run build` PASS (`tsc --noEmit` clean, 23 modules, CSS 22.25 kB, JS 724.17 kB + lazy three.webgpu 633.83 kB); `npm run selftest` **114/114** checks; **Idle 100 FPS** with 7 objects / **continuous raking 100 FPS** (target 60, floor 55); zero console errors on WebGPU auto + forced-WebGL.
+- **README updated:** selftest count 113 -> 114 (command table + file map), object depression description corrected (all library objects stamp an ~8 mm basin scaled by footprint x 1.15, basin cap 0.95 m per D036; removed stale "moss whisper only" claim), perf ranges updated to final measurements.
+- **Final six-line rubric (Noon gate):**
+
+| Line (1-5) | Noon Top-Down | Noon Low Angle |
+| --- | --- | --- |
+| Sand grain | 4.5 | 4.0 |
+| Groove depth | 4.5 | 4.5 |
+| Stone PBR | 4.0 | 4.0 |
+| Shadow softness | 4.0 | 4.0 |
+| Overall mood | 4.5 | 4.2 |
+| Ethereal mood (haze, bloom restraint, particle drift, palette softness) | 4.2 | 4.0 |
+| **Average** | **4.28** | **4.12** |
+
+- **Noon gate average = 4.20 / 5 (>= 4.0) -> gate met.** Honest caveats: procedural stones remain stylised PBR (4.0); Low Angle distant hills/conifers read as soft low-poly shapes (ethereal 4.0); no 5s claimed.
+- **Supplementary Golden / Moonlit scoring:**
+
+| Line (1-5) | Golden Top-Down | Golden Low Angle | Moonlit Top-Down | Moonlit Low Angle |
+| --- | --- | --- | --- | --- |
+| Sand grain | 4.5 | 4.0 | 4.0 | 3.5 |
+| Groove depth | 4.5 | 4.5 | 4.5 | 4.5 |
+| Stone PBR | 4.0 | 4.0 | 3.5 | 3.5 |
+| Shadow softness | 4.0 | 4.0 | 4.0 | 4.0 |
+| Overall mood | 4.5 | 4.2 | 4.5 | 4.5 |
+| Ethereal mood | 4.2 | 4.0 | 4.5 | 4.5 |
+| **Average** | **4.28** | **4.12** | **4.17** | **4.08** |
+
+- **Final program report:**
+  - **Loops attempted / passed / failed / blocked:** **30 / 30 / 0 / 0** (M1-M17 previously passed; this resume M18-M30: **13 attempted / 13 passed**; hard stops/BLOCKED not triggered).
+  - **Delegations this resume (M18-M30):** Block B pair **D5** (@strata-coder world.ts audit, verified yes with comment-only fixes) + **D6** (@strata-reviewer lighting.ts + branch/fog harness audit, verified yes, PASS); Block C pair **D7** (@strata-coder particles.ts audit, verified yes, findings fixed/hardened or dismissed as overstated/dormant) + **D8** (@strata-reviewer audio.ts/style.css/index.html/loop-shot Block C audit, verified yes, harness fixes applied). **4 logged delegations total, 2 per block; all paired in same parallel block on disjoint read-only scopes; no LOCAL UNAVAILABLE; no gates while subagents were generating.**
+  - **Checkpoint tables:** Block A M10 = 4.2 avg Noon; Block B M20 = 4.28 Top-Down / 4.12 Low Angle (4.2 avg) under Noon; M30 final = Noon 4.28 / 4.12 (gate 4.20); Golden 4.28 / 4.12; Moonlit 4.17 / 4.08.
+  - **Final selftest:** **114/114 checks** (includes D036 bridge max-scale depression + all prior 113).
+  - **Final FPS:** selftest Idle **100 FPS**, raking **100 FPS**; realism harness 100-100.1 FPS across Top-Down/Low Angle and Noon/Golden/Moonlit.
+  - **M-commits:** M1 `9cbafe5`, M2 `4fd7d9b`, M3 `9f9546c`, M4 `5c241a0`, M5 `7cbb7d7`, M6 `3b8907c`, M7 `d2d478f`, M8 `79895d9`, M9 `399e85e`, M10 `ad8c606`, M11 `8a7bfac`, M12 `8aedde6`, M13 `239c649`, M14 `4bf42a5`, M15 `eb32252`, M16 `218a9f8`, M17 `dcd22b3`, M18 `30b1d53`, M19 `fc25f46`, M20 `9c24c2f`, M21 `d7bda9c`, M22 `5bdea3a`, M23 `fd04cf5`, M24 `583659d`, M25 `7117154`, M26 `044ee72`, M27 `e68a0ed`, M28 `0dd4ebb`, M29 `6cc41ea`, M30 = this commit (`M30: final checkpoint scoring, perf and README`).
+  - **Backlog:** exhausted at M30 (DONE - no filler).
+- **Verdict:** PASS. M30 final checkpoint complete; 30-loop program DONE.
