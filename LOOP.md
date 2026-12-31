@@ -570,3 +570,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** `startFps=95.0`, `idleFps=95.7`, zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.9 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M14 - PASS: Moss patch has flat cushion, irregular edge and two-tone green
+- **TARGET (before code):** verify moss patches lie flat on the sand (<= 0.015 m thick), have an irregular torn outline and a two-tone green (olive fringe -> sage dome), and sit correctly under their rock; fix only if it looks like a flat circle or floats.
+- **Screenshot:** `screenshots/m14-closeup-moss.png` (hero garden, camera near the moss + rock pair, Noon, HUD hidden) - moss spreads as a thin flat cushion around the rock with an organic lobed outline, darker olive fringe and softer sage centre, plus the small twin patch at front-left; sand ripples pass beside it, no z-fighting or floating.
+- **Metrics:** `startFps=95.3`, `idleFps=95.1`, zero console errors. (Thickness 0.012 m per library audit, within 0.015 m spec; selftest moss checks pass.)
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 94.8 FPS, raking 95.4 FPS). No code change needed.
+- **Verdict:** PASS.
