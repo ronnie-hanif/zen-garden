@@ -1076,3 +1076,44 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Production screenshots:** `screenshots/look-L7-noon-{top,low,closeup-rock,closeup-moss,closeup-sand}.png` (+ clean top/low); 11/11 hero objects, zero console errors. Low Angle clean: layered conifers with tiered branches, billowing canopy masses, pagoda roofs, soft ridged hills dissolve into the cream horizon with noticeably stronger atmospheric haze; no smooth low-poly blobs or hard horizon cut-off; trunk/branch anchored right edge. Top-Down/close-ups unchanged.
 - **Metrics:** look harness `topFps=100.1`, `lowFps=100` (baseline 100/100 -> **0 FPS cost**; geometry merged to keep draw calls ~50); build PASS (JS 736.70 kB); selftest **114/114** (Idle 100 FPS / raking 100 FPS; 50 silhouettes / 3 layers; fog far 46 m morning/noon/golden, 45 m moonlit; zero console errors).
 - **Verdict:** PASS. 7/8 Look loops passed.
+
+### L8 - TARGET (SUPERSEDED by LOOK PASS RESET before execution)
+- **Loop:** L8 (final scoring, all presets; Noon gate >= 4.5, Stone PBR >= 4.5).
+- **One check:** capture final production-build Look Pass shots for all four presets (`look-L8-{noon,morning,golden,moonlit}-*`: 0.3 m close-ups + hero Top-Down clean + Low Angle clean), score six lines honestly for Noon gate (Top/Low) and supplementary Golden/Moonlit/Morning; verify build + selftest **114/114**, FPS >= 55, zero errors; no new technique unless a blocking regression is found. Report actual numbers; if below 4.5, identify holding lines and do not invent extra loops.
+- **Measurable check:** build PASS; selftest **114/114**; look harness 11/11 hero, zero errors, top/low FPS >= 55 all presets; final checkpoint table logged.
+
+---
+
+## LOOK PASS RESET - L1b / L2b / L3b -> L5-L7 -> L8 (player order; calibrated baseline)
+
+**Reset rule (Dec 31 2026):** independent read-only reviewer L4 score **2.79 / 5** (Top 2.83 / Low 2.75; Stone PBR 3.0/3.0) stands as the calibrated baseline. **Main-agent visual self-scoring is suspended**; checkpoints (final L8) are scored ONLY by @strata-reviewer from BUILT-output screenshots under Noon. Redo L1-L3 as L1b/L2b/L3b with measurable geometry targets logged BEFORE code; moss must be instanced 3D clumps (count + height range mm), not texture-only. Each loop must embed a before/after close-up pair (same camera, same garden) in LOOP.md — no visual proof = FAIL. Then L5-L7 as originally specced, L8 final scored by reviewer. Pair delegation, gates only while subagents idle, FPS >= 55, commits per loop, procedural-only/no new deps stand. Parked mechanics items stay parked.
+
+### L1b - TARGET (written before code; geometry targets)
+- **Loop:** L1b (rock geometry — subdivision + displacement + smooth normals).
+- **Baseline measured before code:** `IcosahedronGeometry(1, 5)` round/flat body: **720 triangles, 2,160 expanded/non-indexed rendered vertices, 362 merged indexed vertices** (Three r188); current `rockLayeredNoise` is 3-octave envelope 0.16 broad + 0.07 mid + 0.32 ridged on a unit sphere. Before production shots: `screenshots/look-L1b-before-noon-{top,low,top-clean,low-clean,closeup-rock,closeup-moss,closeup-sand}.png` (hero garden, 0.3 m close-up same camera as all Look loops; 11/11 placed, zero errors, topFps 99.9 / lowFps 98.1).
+- **Measurable targets (after code must meet these exact numbers):**
+  1. Round/flat rock subdivision **detail 7** (`IcosahedronGeometry(1, 7)`): **1,280 triangles, 3,840 rendered non-indexed vertices per rock body, 642 merged indexed vertices** after seam-safe UV expansion; jagged unchanged at detail 2 (180 tris / 540 verts). Pebbles use the same detail-7 body geometry rules.
+  2. Displacement: **5-octave** `rockLayeredNoise` with explicit amplitude envelope **0.42 unit radius** (weights: broad 0.18 + mid 0.10 + fine 0.06 + micro 0.04 + ridged-crevice 0.04; max abs sum 0.42) = **±0.116 m on the 0.55 m boulder** (nominal x-radius 0.275 m; ±42%), including at least one ridged crease term; smooth normals recomputed; exact 0.18/0.32/0.55 m longest-dimension normalization and seam-safe UVs preserved.
+- **Visual proof requirement:** embed before/after pair from the SAME camera/garden in this LOOP entry: `look-L1b-before-noon-closeup-rock.png` vs `look-L1b-after-noon-closeup-rock.png` (plus moss close-up if rock visible) after production build; no proof = FAIL.
+- **Gate:** build PASS; selftest **114/114**; FPS >= 55 (cost <= 10 FPS); zero errors; commit `L1b: ...`.
+- **Pair (reset half 1):** @strata-coder writer (`src/objects.ts` L1b only) + @strata-reviewer read-only audit of Frame 1 + L1b before shots (disjoint, no edits), one parallel block, gates only after both idle.
+
+#### Reset Half-1 pair cycle - D13 / D14 (invoked together in ONE parallel block)
+
+- **D13 - `@strata-coder` (writer, `src/objects.ts` ONLY):** session `ses_d3218e9e2ffeAOtSquBmxQMolu`, completed. Implemented L1b target exactly: `detail = shape === 'jagged' ? 2 : 7`; 5-octave `rockLayeredNoise` weights 0.18/0.10/0.06/0.04/0.04 (envelope 0.42) with ridged crease; flat *0.85; bottom compression/normalization/seam-safe UV/smooth normals/jagged path untouched. Flagged its own comment discrepancy (claimed 675 merged verts); main independently verified with three.js mergeVertices at 1e-4 that the correct count is **642** and corrected the comment. No gates run by coder.
+- **D14 - `@strata-reviewer` (read-only audit, Frame 1 + L1b-before screenshots ONLY; did not read `objects.ts`):** session `ses_d3218e9deffeEBS9ssud2BtAAN`, completed. Report: baseline close-up rock still reads faceted/low-poly in worker review; moss reads flat/pasted without height/contact shadow; L1b after shots missing at audit time (expected mid-pair); listed acceptance criteria for L1b/L2b/L3b after pairs (rounded organic boulder/no facets, ±0.116 m displacement relief, smooth normals; instanced 3D moss clumps count+height; lumpy moss cushion + warm-dark contact shadow, palette #5f7a45->#74905a). No edits/builds.
+- **Main verification:** read diff; verified Three.js counts `detail 7 = 1,280 triangles / 3,840 rendered non-indexed vertices / 642 merged indexed vertices`; built + captured L1b-after production shots; visually compared same-camera before/after pair; ran gate after both idle.
+
+### L1b - PASS: Detail-7 rocks with 5-octave ±0.42 displacement (before/after proof)
+- **Geometry targets met:** round/flat detail 7 = 1,280 tris / 3,840 non-indexed verts / 642 merged indexed verts (was detail 5: 720 tris / 2,160 verts / 362 merged); 5-octave envelope 0.42 unit radius = ±0.116 m on 0.55 m boulder; jagged unchanged (detail 2, 180 tris); exact 0.18/0.32/0.55 m dimensions pass.
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![L1b before close-up rock](screenshots/look-L1b-before-noon-closeup-rock.png)
+![L1b after close-up rock](screenshots/look-L1b-after-noon-closeup-rock.png)
+
+![L1b before close-up moss](screenshots/look-L1b-before-noon-closeup-moss.png)
+![L1b after close-up moss](screenshots/look-L1b-after-noon-closeup-moss.png)
+
+- **Visual change:** after shows a re-sculpted smoother organic boulder silhouette with deeper 5-octave displacement relief and smoother shaded surface; before/after camera identical; no facets from tessellation at 0.3 m. Rocks remain stylised vs Frame 1 but geometry target is measurably met.
+- **FPS cost:** before look harness 99.9 top / 98.1 low; after **93.5 top / 95.2 low** (~-6.4 top / -2.9 low FPS, within <=10 FPS technique budget; FPS >= 55). Selftest Idle 95.1 FPS / raking 94.0 FPS; build PASS (JS 736.77 kB); selftest **114/114**; zero errors.
+- **Verdict:** PASS (targets + visual proof embedded). Commit `L1b: ...`.

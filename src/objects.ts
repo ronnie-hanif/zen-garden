@@ -413,17 +413,21 @@ function rockNoise(x: number, y: number, z: number, seed: number): number {
 
 /**
  * Multi-octave ridged noise for smooth boulder displacement (round/flat).
- * Uses rockNoise at three frequencies (broad/mid/fine) plus a ridged term
- * (abs of the fine octave) to add sharp creases on top of smooth noise.
- * Amplitudes are tuned to match the existing two-term displacement so the
- * final normalized size stays within the art-spec tolerance.
+ * Uses rockNoise at five frequencies (broad/mid/fine/micro/ridged-crease) plus
+ * a ridged central crease term. Amplitude envelope is ±0.42 unit radii
+ * (0.42 = sum of absolute weights: 0.18 + 0.10 + 0.06 + 0.04 + 0.04).
+ * On the 0.55 m boulder (nominal x-radius 0.275 m) the envelope is ±0.116 m
+ * before normalization. Flat boulders reuse the same function with the existing
+ * gentler factor (* 0.85).
  */
 function rockLayeredNoise(x: number, y: number, z: number, seed: number): number {
-  const broad = rockNoise(x, y, z, seed);
-  const mid = rockNoise(x * 2.1, y * 2.1, z * 2.1, seed + 4);
-  const fine = rockNoise(x * 4.3, y * 4.3, z * 4.3, seed + 9);
-  const ridged = Math.abs(fine) * 0.32;
-  return 0.16 * broad + 0.07 * mid + 0.32 * ridged;
+  const broad = rockNoise(x, y, z, seed); // freq 1.0
+  const mid = rockNoise(x * 2.1, y * 2.1, z * 2.1, seed + 4); // freq 2.1
+  const fine = rockNoise(x * 4.4, y * 4.4, z * 4.4, seed + 9); // freq 4.4
+  const micro = rockNoise(x * 8.7, y * 8.7, z * 8.7, seed + 17); // freq 8.7
+  const crease = 1 - 2 * Math.abs(rockNoise(x * 3.1, y * 3.1, z * 3.1, seed + 12)); // ridged central crease, freq 3.1
+  // Amplitude envelope: 0.18 + 0.10 + 0.06 + 0.04 + 0.04 = 0.42 (±0.42 unit radii)
+  return 0.18 * broad + 0.10 * mid + 0.06 * fine + 0.04 * micro + 0.04 * crease;
 }
 
 interface RockLook {
@@ -468,12 +472,16 @@ function buildRockGeometry(
   tintWarm: [number, number, number],
   tintCool: [number, number, number],
 ): THREE.BufferGeometry {
-  // Smooth boulders (round/flat) use a finer icosphere (detail 5) and merge shared
+  // Smooth boulders (round/flat) use a finer icosphere (detail 7) and merge shared
   // vertices so computeVertexNormals gives soft rounded shading; the source's per-face
   // normal/uv are dropped before merging and regenerated after displacement so the
   // stone maps (map/normalMap/roughnessMap) map onto the new geometry. Jagged rocks
   // keep facets: detail 2, non-indexed, source normal/uv retained, flat per-face normals.
-  const detail = shape === 'jagged' ? 2 : 5;
+  // detail 7 per smooth rock body: 1,280 triangles, 3,840 non-indexed vertices,
+  // 642 merged unique vertices (verified with three.js mergeVertices at 1e-4).
+  // Displacement envelope ±0.42 unit radii = ±0.116 m
+  // on the 0.55 m boulder (nominal x-radius 0.275 m) before normalization.
+  const detail = shape === 'jagged' ? 2 : 7;
   const src = new THREE.IcosahedronGeometry(1, detail);
   const geo = shape === 'jagged' ? src : (() => {
     src.deleteAttribute('normal');
