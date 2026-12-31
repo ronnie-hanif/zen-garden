@@ -240,6 +240,7 @@ Newest entries at the bottom of each section.
 - **D033 — Sound is entirely synthesised at toggle time.** No audio buffers are fetched or decoded from files; the noise buffer is generated in JS and chime phrases are scheduled from a pentatonic table.
 - **D034 — Build Mode shows library first.** Object placement is the primary Build Mode task, so the library/ inspector lead the right panel; camera/mood/garden remain one scroll below.
 - **D035 — README documents known limits explicitly** (circular footprints, no object-edit undo, no rotation handle beyond wheel + slider, no cloud, Phase 7 not run) so nothing is rounded up.
+- **D036 — Basin stamp radius cap 0.95 m; non-basin stamps keep 0.6 m.** Basin stamps follow large scaled object footprints (largest reachable radius: bridge 0.48 x 1.4 x 1.15 = 0.7728 m; `createObjectDepression` theoretical max 0.92 m), while every non-basin pattern/tool keeps the existing 0.6 m cap so brush behavior is unchanged. Covered by the new bridge max-scale selftest and an empirical cap-reversion failure check.
 
 **Gate**
 - `npm run build` — PASS (tsc strict + vite build, 21 modules, dist JS ≈ 695 kB + lazy `three.webgpu` chunk ≈ 634 kB).
@@ -592,9 +593,138 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.2 FPS, raking 95.2 FPS). No code change needed.
 - **Verdict:** PASS.
 
+### Delegations (resumed local Strata, host request) - D3 / D4
+- Host request: delegate at least 2 subagents to `@strata-coder`. Local Strata runtime `launch-compact-128k` was found running again on 127.0.0.1:8080 (`strata.exe` PID 5504, ~6.4 GB RAM, VRAM 10922/12288 MiB), so `@strata-coder` is reachable - **LOCAL UNAVAILABLE lifted for this phase**.
+- **D3 (in progress):** read-only review of `src/particles.ts` against the Ethereal particle contract (mode per preset, 0.24 m/s fall cap, pause on Build-selected, allocation/dispose hygiene). No code edits; no build/selftest while the model holds the GPU.
+- **D4 (in progress):** read-only review of `src/world.ts` + `src/lighting.ts` against the Ethereal world/atmosphere contract (silhouette rings 20-56 m, overhanging branch + dappled shade, fog/ground/glow palettes, fake-bloom sprites, palette hex). No code edits; no build/selftest while the model holds the GPU.
+- Both are read-only, so the "one writer at a time" rule is satisfied; main agent pauses GPU gates/screenshots until both report, then stops the local runtime and verifies any findings itself.
+- **AGENTS.md update (pair rule):** two subagents now exist (`@strata-coder` writer, `@strata-reviewer` read-only) and every phase must run a pair in the same parallel block. After D3/D4 return, the next phase runs a `@strata-coder` + `@strata-reviewer` pair concurrently on disjoint scopes (e.g. coder: draft README controls section / CSS polish in one file; reviewer: read-only audit of another file), and every result is verified by the main agent (diff read + build + selftest) and logged here.
+
 ### M17 - PASS: Distant garden silhouettes sit behind the tray for every preset
 - **TARGET (before code):** verify the three silhouette rings (soft hills/hedges/conifers) render behind the tray under Low Angle in Morning, Noon and Moonlit, tinted per preset and pushed far enough to read as backdrop rather than foreground props; fix only if a preset loses silhouettes or they look like props.
 - **Screenshots:** `screenshots/m17-fog-{morning,noon,moonlit}-low.png` (Low Angle, HUD hidden; sheet `m17-sheet.png`) - Morning: blossom branch + petals, cream-rose hills against a lavender-to-peach horizon; Noon: pale sage hills, conifer cones, pine branch; Moonlit: dark indigo silhouettes with star field, lit lantern glow and silver-blue sand. In all three the silhouettes sit on the horizon line, well behind the tray, softened by haze.
 - **Metrics:** `world.silhouettes=51`, `layers=3`, branch `blossom` (Morning) / `pine` (Noon, Moonlit), `glow=true`, `fog=true` in all three presets; zero console errors.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.2 FPS, raking 95.2 FPS). No code change needed.
 - **Verdict:** PASS.
+
+---
+
+## PAIR TEST - @strata-coder (`src/tools.ts`) + @strata-reviewer (`src/objects.ts`)
+
+**Date:** 2026-12-31. **Type:** read-only contract review pair; both local Strata subagents were invoked together in ONE parallel block. Both were available and completed (no built-in substitution). No code edits and no fixes applied.
+
+### Delegation 1 - @strata-coder read-only review of `src/tools.ts`
+
+- **Subagent:** `@strata-coder` (Strata Qwen4-35B-A3B Compact, local), session `ses_d337e30e5ffev1pAvGtqve1OeM` - completed.
+- **Task packet:** (1) Objective: check the Iteration-2 constants (`PATTERN_MAX_RADIUS 0.45`, object depression `0.008` / `x1.15`, `MOUND_STAMP_DEPTH 0.0035`) and `ToolId` / `TOOLS` / `BrushStamp` wiring against `AGENTS.md`. (2) Files in scope: `src/tools.ts` primary; `AGENTS.md`, `src/sand.ts` (and read-only wiring in `src/main.ts` / `src/objects.ts` / `LOOP.md`) for context only. (3) Contract: 6 tools with hotkeys 1-6; stamps only via `createBrushStamp` / `applyBrush`, never direct heightfield writes; well-formed `BrushStamp`; pattern cap 0.45 m matching preview ring; basin depression ~8 mm at radius footprint x1.15; mound ~2 cm smooth hill at 100% width. (4) Acceptance: PASS / ISSUES FOUND with exact line numbers and suggested fixes, no edits. (5) Do NOT touch: any file; no builds, selftests, or git state changes.
+
+**Report (subagent findings):**
+- **`PATTERN_MAX_RADIUS = 0.45` (L109): PASS.** Used as the pattern clamp max at L163 (`clamp(0.3 * w, 0.2, PATTERN_MAX_RADIUS)`), so width >= 150% binds at 0.45 m. Preview ring wiring (`src/main.ts` L621-643) scales `RingGeometry(0.965, 1.0, 72)` by the computed `createBrushStamp` radius (L641-642), so it matches the actual passed disc for every tool including capped patterns. Low nit: L108 comment "uses this exact radius" should clarify it scales to computed radius capped at 0.45.
+- **`OBJECT_DEPRESSION_DEPTH = 0.008` (L111), `OBJECT_DEPRESSION_RADIUS_FACTOR = 1.15` (L112), `createObjectDepression` (L121-130): PASS on values/semantics, ISSUES FOUND on radius cap.**
+  - Values correct: 8 mm, x1.15, `mode: 'groove'`, `pattern: 'basin'`, `angle: 0`; matches `src/sand.ts` L425-431 bowl + low rim and L435 full blend inside basin (depth clamped by `strength` L125).
+  - **Medium - depression radius can exceed engine cap:** `createObjectDepression` clamps footprint to `[0.04, 0.8]` (L122), allowing radius up to 0.92 m, but `SandField.applyBrush` caps `R` at 0.6 (`src/sand.ts` L294). Reachable through normal Build Mode (`src/main.ts` L992 / L1201 pass `def.footprint * scale`): bridge footprint 0.48 x maxScale 1.4 = 0.672 -> radius 0.7728; stepping stones 0.45 x 1.4 = 0.63 -> 0.7245; fence 0.52 x 1.4 = 0.728 -> 0.8372 - all silently truncated to 0.6, so the basin no longer covers the full footprint. Suggested fix: clamp final radius <= 0.6 in `createObjectDepression` or raise the `applyBrush` R cap.
+  - **Low - comment overstatement:** L119 says "depth ~ 8 mm" but L125 allows `0.008 x 1.5 = 0.012` m at strength 1.5. All current defs use `depression: 1`, so actual depth is 8 mm; qualify the comment as "~8 mm at strength 1."
+- **`MOUND_STAMP_DEPTH = 0.0035` (L114): PASS.** Raise kernel `k^2` (`src/sand.ts` L352-360) adds 3.5 mm at stamp centre; mound spacing 0.03 m (L102), radius 0.16 m at 100% (L160), so an overlapping ~0.3 m drag sums to about 2.1 cm. Low note: "~2 cm" is drag-total/overlap-dependent, not a guaranteed per-stamp height; L113 comment should qualify it. Selftest confirms the ~2 cm drag result (see gate below).
+- **`ToolId` / `TOOLS` / `BrushStamp` contract: PASS.** L3 exact `'rake' | 'round-rake' | 'smooth' | 'stick' | 'mound' | 'pattern'`; L32-81 has six `TOOLS` entries in order with hotkeys `'1'`-`'6'` (extra `description`/`icon`/`singleStamp` fields are additive); `createBrushStamp` L136-173 is exhaustive and well-formed; tools.ts imports only the `BrushStamp` type (L1), and `src/main.ts` L661-662 / L668 / L698 / L738 feed `applyBrush` - no direct heightfield writes.
+- **Pattern presets: PASS.** `PatternPreset` L4 is `'wave' | 'spiral' | 'lines'`; L162-172 passes preset/spacing/angle (wave 0.24 rad); engine implements rings/lines/wave/spiral/basin in `src/sand.ts` L328-431.
+- **Other low notes:** rake L144 says edge fades over last 18%, engine `smoothstep(1.0, 0.8, u)` (`src/sand.ts` L407) is 20%; rake radius formula constants at L145 vs engine `maxTines` L324 differ (0.48 vs 0.86) but were checked compatible over the whole clamp range (w=0.5: tines 4 <= maxTines 5; w=1: 7 <= 7; w=1.8: 12 <= 13); smooth `depth: 0.62` (L153) is blend strength per stamp (`src/sand.ts` L338), should be commented as such.
+- **Subagent verdict:** `PATTERN_MAX_RADIUS` PASS; depression values PASS but radius-cap mismatch ISSUES FOUND; `MOUND_STAMP_DEPTH` PASS; `ToolId`/`TOOLS`/`BrushStamp` PASS; patterns PASS. Explicitly made no edits and ran no builds/selftests.
+
+**Main-agent verification of Delegation 1:**
+- Read `src/tools.ts` in full and the cited `src/sand.ts` L280-459, `src/main.ts` L600-759 / L960-1039 / L1170-1239, plus `src/objects.ts` defs. Confirmed every cited line and the values/contracts.
+- **Medium finding confirmed real:** `R = clamp(brush.radius, 0.004, 0.6)` at `src/sand.ts` L294 truncates basin stamps above 0.6 m; thresholds are footprint*scale > 0.521739 m. Bridge truncates above scale 1.087 (max 1.4 -> 0.7728 m), stepping stones above 1.159 (max 1.4 -> 0.7245 m), fence above 1.003 (default 1.0 is 0.598 m safe; max 1.4 -> 0.8372 m). Note the report's phrase "footprints > 0.52" is approximate: fence (0.52) just fits at scale 1.0 and truncates just above it.
+- **Low findings confirmed:** depth comment at L119 vs strength up to 1.5 (L125 -> 12 mm; all current defs `depression: 1`), L144 18% vs `smoothstep(1.0, 0.8)` 20%, L145 vs L324 constants, L153 blend semantics. `MOUND_STAMP_DEPTH` confirmed via code and selftest mound check (+19.89 mm centre on a full drag).
+- **Preview/pattern cap confirmed:** selftest reports pattern radius 0.450 (cap 0.450), ring radius 0.450 vs stamp radius 0.450, stamped area 0.451 m furthest sample inside tolerance.
+- `git diff -- src/tools.ts` is empty: subagent made no edits. Findings accepted, not applied (read-only review task).
+
+### Delegation 2 - @strata-reviewer independent read-only review of `src/objects.ts`
+
+- **Subagent:** `@strata-reviewer` (Strata local read-only reviewer), session `ses_d337e30deffeOKAbBt34c0vjdB` - completed.
+- **Task packet:** (1) Objective: independent read-only contract + ART SPEC audit of the build-mode object library. (2) Files in scope: `src/objects.ts` primary; `AGENTS.md`, `src/procedural.ts` if needed; explicitly NOT `src/tools.ts` (disjoint from Delegation 1). (3) Contract: `ObjectDef` / `OBJECT_LIBRARY` with factories `() => THREE.Group` and `{ id, label, create, defaultScale, minScale, maxScale }`; `PlacedObject` exact fields; all required procedural objects; tray/overlap/scale rules; Rule 9 dimension comments; ART SPEC hard dimensions and palette. (4) Acceptance: report in priority order - bugs, contract violations, silent runtime failures/risks - with exact line numbers, suggested fixes, and a separate dimension PASS/mismatch table. (5) Do NOT touch: any file; no builds, selftests, or git state changes.
+
+**Report (subagent findings, in requested order):**
+1. **Bugs:** **no active correctness bugs** that break build/runtime; all factories return `THREE.Group`, rock IDs start with `rock-`, bounds/radius/overlap helpers coherent. Latent/defensive only:
+   - **Low (latent) - `radiusAt` in `createTaperedTube` L814-817:** `Math.min(radii.length - 2, Math.floor(f))`; a 1-element `radii` array gives `i = -1` -> `undefined` -> NaN. Every current caller passes >= 3 radii (7 trunk radii, 3 per branch), so dormant. Suggested guard: `Math.max(0, Math.min(radii.length - 2, Math.floor(f)))`.
+   - **Low (informational) - `measureGroupBounds` L307-313:** casts each node to `THREE.Mesh`; `InstancedMesh` inherits `isMesh === true`, so needles/pebbles are included as claimed - no bug.
+   - **Low (informational) - `objectRadius` L1405-1407:** falls back to 0.2 m for unknown `type`, silently masking a missing library key instead of throwing.
+2. **Contract/ART SPEC violations:**
+   - **Medium (contract deviation, additive only) - `ObjectDef` L26-43** adds `category` (L34), `sizeLabel` (L36), `footprint` (L38), `depression` (L40), `icon` (L42) beyond the base fields listed in `AGENTS.md`. These are load-bearing for `main.ts` (L823 category grouping, footprint/radius, depression stamping, icons) and do not replace/break the required base fields; recommend logging the extension as a decision rather than treating it as a break.
+   - **Low (contract additions) - extra exports:** `getObjectDef` L1400-1402, `objectRadius` L1405-1407, `isMossType` L1410-1412, `isRockType` L1414-1416, `overlapAllowed` L1419-1421, `setLanternGlow` L264-269, `measureGroupBounds` L303, `GroupBounds` L284-296, `OBJECT_CATEGORY_LABELS` L1254. Additions, not changes to listed signatures.
+   - **Passes:** `create` signature L30; `PlacedObject` L15-22 exact; `overlapAllowed` L1419-1421 permits only moss+rock pairs; `OBJECT_LIBRARY` L1278-1396 complete (9 rocks = 3 shapes x 3 sizes L1280-1288, stone lantern, water basin, arched bridge, stepping stones, pine, moss-patch, moss-twin, bamboo fence; 17 entries); procedural-only passes (imports only `three` and `./procedural`; no network/downloaded assets; upstream texture functions exist).
+3. **Silent runtime failure classes (no active failures):**
+   - **Low - `icon()` L362-364:** malformed/empty SVG path renders a blank HUD swatch without error (current icons are all well-formed).
+   - **Low - `setLanternGlow` L264-269:** mutates cached shared `mats.lantern` / `mats.lanternHalo` without clamping `level`; a non-numeric/out-of-range level could silently produce NaN/hostile emissive opacity. Recommend clamping.
+   - **Low - `measureGroupBounds` L311-313:** silently skips meshes without a `position` attribute, under-reporting bounds (all current geometries have one).
+4. **Over-claim audit:** no over-claims; depression/footprint, exact world-space vertex bounds, watertight stepping slab bottom fan L1221-1224, no-env-map water L1083 + L118-129, and moss thickness <= 0.015 m (L702 = 0.0125; twin lobes L715-720 <= 0.012) are all backed by code.
+5. **ART SPEC dimension table (all PASS; two honest caveats):**
+   - Rocks: `ROCK_SIZES` L540-544 = 0.18 / 0.32 / 0.55 m longest dimension - **PASS**.
+   - Stone lantern: L732 / L795 / L800 top at 0.55 m (cone centre y=0.537 + 0.026/2 = 0.55), roof 0.41 m across - **PASS**.
+   - Water basin: L1038 and lathe profile L1049-1065 r max 0.225 -> diameter 0.45 m, max y 0.28 - **PASS with caveat**: interior water disc (L1076 `CircleGeometry(0.17, 48)`) is 0.34 m diameter, inside the 0.45 m outer basin, which is consistent with the spec's outer diameter.
+   - Arched bridge: L1097 / L1103-1108 halfLen 0.45 -> 0.90 m; `yc` crown L1105 = 0.189 m, rails/curbs top L1104 / L1138-1149 = 0.220 m - **PASS with caveat**: 0.22 m peak is the rail/curb top (selftest audit confirms object `top 0.220`, length 0.901 m); deck crown itself is 0.189 m.
+   - Stepping stones: L1176 / L1221 / L1244 - 2 x radius 0.28 m diameter, exact 0.04 m thickness, watertight bottom - **PASS**.
+   - Pine/bonsai: L875 / L970-974 normalized to exactly 0.70 m including instanced needles - **PASS**.
+   - Bamboo fence: L980 / L987 / L993 / L1391 - 1.0 m long, 0.35 m top - **PASS** (selftest audit 0.999 m x 0.350 m).
+   - Moss patch/twin: L702 = 0.0125 m cushion, L714-720 lobes <= 0.012 m, exact 0.40 m X/Z spans - **PASS** (<= 0.015 m spec; audit 0.014 / 0.013 m).
+- **Subagent verdict:** no active bugs; contract additions only; no active silent failures; all eight ART SPEC object dimensions PASS; explicit no edits, no builds/selftests.
+
+**Main-agent verification of Delegation 2:**
+- Read `src/objects.ts` in full (L1-1421) and re-checked the cited ranges; ran targeted greps in `src/procedural.ts`. Confirmed all latent/silent notes at their lines: `radiusAt` guard issue L814-817, `objectRadius` fallback L1405-1407, `ObjectDef` extra fields L34-42, `icon` L362-364, `setLanternGlow` L264-269, `measureGroupBounds` L307-313, water disc L1076, bridge `yc`/rails L1104-1105, moss L702/L714-720.
+- **Line-mapping nit in report:** the three imported upstream functions all exist, but the actual line map is `createMossAlphaTexture` L253, `createWaterNormalTexture` L335, `createSoftGlowTexture` L747; the report sentence listed the last two names in reverse order. Functional conclusion (all exist, build passes) is correct.
+- **Dimension audit independently confirmed by selftest:** rocks M round 0.320 m / L flat 0.550 m; lantern w0.410 top0.550; basin w0.450 top0.280; bridge w0.901 top0.220; stepping stones w0.836 top0.040; pine w0.562 top0.700; moss-patch w0.400 top0.014, moss-twin w0.400 top0.013; fence w0.999 top0.350; 17 library cards. All match the report table.
+- **Contract additions note:** confirmed additive only and pre-existing/load-bearing in `src/main.ts`; no exported required name/signature was changed. No active object bugs found and none of the latent notes are triggered by current callers.
+- `git diff -- src/objects.ts` is empty: subagent made no edits. Findings accepted, not applied (read-only review task).
+
+### Main-agent pair verification and gate
+
+- **Parallel-pair rule:** both subagents were invoked in the same assistant tool block as `@strata-coder` (tools.ts) + `@strata-reviewer` (objects.ts); disjoint read-only scopes; max 2 concurrent; 2 delegations logged for this pair test (within the 2-6 phase range). Both local Strata subagents available; no built-in substitution. No subagent made file edits (`git diff -- src/tools.ts src/objects.ts` empty).
+- **Gate:** `npm run build` - **PASS** (`tsc --noEmit` clean; 23 modules; CSS 21.91 kB; JS 724.10 kB + lazy three.webgpu 633.83 kB).
+- **Gate:** `npm run selftest` - **PASS, 113/113 checks** (WebGPU backend load + forced-WebGL path, 0 console errors; idle 100 FPS / continuous raking 100 FPS in this run; all dimension audits pass; mound +19.89 mm; object depression 8.13 mm at radius 0.201 m expected; pattern cap/preview 0.45 m).
+- **Outcome:** pair test complete. One medium actionable finding (depression stamp radius truncated by `applyBrush` cap for scaled bridge / stepping stones / fence; suggested clamp in `createObjectDepression` or raise engine cap) and low comment/latent notes are logged for a future main-model fix; **no fixes applied in this read-only test**. Working tree changes from this step are limited to this `LOOP.md` entry (pre-existing `AGENTS.md` / `LOOP.md` modifications and untracked `.opencode/agent/strata-reviewer.md` / `opencode.json` were already present before the pair test).
+
+---
+
+## PAIR WORK CYCLE - fix depression radius truncation (D036)
+
+**Date:** 2026-12-31. **Type:** writer -> independent read-only reviewer pair cycle. `@strata-coder` was the sole editor; `@strata-reviewer` ran only after the writer finished. Both local Strata subagents were available and completed; no built-in substitution. No commit made.
+
+### Delegation 3 - @strata-coder (writer, sole editor)
+
+- **Subagent:** `@strata-coder` (Strata Qwen4-35B-A3B Compact, local), session `ses_d3338d997ffeKodfFnlDROtePV` - completed.
+- **Task packet:** (1) Objective: fix depression-radius truncation in `src/sand.ts` with a pattern-aware `applyBrush` radius cap (basin 0.95 m, all non-basin 0.6 m), and add one selftest case in `scripts/selftest.mjs` placing the bridge at max scale 1.4 and asserting changed-sample depression radius = footprint x 1.15 within tolerance and centre depth ~8 mm. (2) Files in scope (exclusive): `src/sand.ts`, `scripts/selftest.mjs` ONLY. (3) Contract: no exported signature / `BrushStamp` / `SandPattern` changes; lower radius clamp stays 0.004 m; non-basin stamps unchanged; procedural/dependency rules untouched. (4) Acceptance: `npm run build` PASS; `npm run selftest` PASS at 114/114 (113 prior + new case); do not relax any test or threshold. (5) Do NOT touch: any other file (especially `src/tools.ts`, `src/objects.ts`, `src/main.ts`, `LOOP.md`, `AGENTS.md`, `package.json`, `vite.config.ts`); no git commit/reset; no other subagents.
+- **Report (subagent result):**
+  - Changed only the two permitted files: `src/sand.ts` +3/-1 lines (comment + `const maxRadius = brush.pattern === 'basin' ? 0.95 : 0.6;` + `const R = clamp(brush.radius, 0.004, maxRadius);` at lines 293-296); `scripts/selftest.mjs` +47/-0 lines (new test block lines 1349-1395 in Iteration-2 section 9).
+  - New check name: **`Arched-bridge max-scale depression: basin radius ≈ 0.7728 m, centre ≈ 8 mm`**.
+  - Test details: snapshots offsets + centre height before; places `arched-bridge` at `(0, 0, 0, 1.4)`; scans 256x256 with `|offsets[i] - before[i]| > 2e-6`; computes `maxDist`, `centerDrop`, `expectedRadius = 0.48 * 1.4 * 1.15 = 0.7728`; asserts scale 1.4, centre drop in `[0.0066, 0.0094]`, `maxDist <= expectedRadius + 0.008`, `maxDist >= expectedRadius - 0.02`; removes bridge and calls `cleanFlat()` before `panelFixture`.
+  - Cleanup bug found and fixed during coding: first cleanup passed a Node-local `bridgePlaced` inside a browser callback; fixed by passing `id` as a `page.evaluate` argument (one retry, resolved).
+  - Reported build PASS (`tsc --noEmit` clean, 23 modules, dist JS 724.13 kB, lazy three.webgpu 633.83 kB).
+  - Reported selftest **114/114 PASS**; new-case detail: `centre drop 8.65 mm, changed radius 0.771 m (expected 0.773 m), 20203 samples`; idle 100 FPS / continuous raking 100 FPS; zero console errors.
+  - No blockers; no delegation; `LOOP.md` not edited by the subagent.
+
+**Main-agent verification of Delegation 3:**
+- Read the full working-tree diff myself: `src/sand.ts` has only the intended cap lines (+3/-1); `scripts/selftest.mjs` has only the new bridge test block (+47/-0) placed after object removal and before `panelFixture`, with cleanup. No exported contract/signature changes. `git diff --stat` shows only coder files plus pre-existing `AGENTS.md` / `LOOP.md` changes (and untracked opencode files).
+- Verified the new test's expected radius numerically: `0.48 * 1.4 * 1.15 = 0.7728 m`; lower assertion bound `0.7528 m`; bridge footprint `0.48 * 1.4 = 0.672` is inside `createObjectDepression`'s `[0.04, 0.8]` clamp, radius `0.7728 <= 0.95` basin cap, so no truncation.
+- Verified disk test placement is valid: no objects exist (removed at lines 1344-1348), `cleanFlat()` ran at line 1339, origin `(0,0)` is inside tray bounds for a 0.672 m footprint; cleanup removes the bridge and resets sand before panel tests.
+- Findings accepted; see empirical reversion test and final gate below.
+
+### Delegation 4 - @strata-reviewer (read-only, after coder finished)
+
+- **Subagent:** `@strata-reviewer` (Strata local read-only reviewer), session `ses_d33288e11ffeUpJRIyfvEMsU0i` - completed.
+- **Task packet:** (1) Objective: independently re-check the cap fix: cap logic, non-basin stamps unchanged, new selftest actually fails if cap reverted to 0.6, plus bugs/regressions/contract violations. (2) Files in scope (read-only): `src/sand.ts`, `scripts/selftest.mjs`, bridge def facts in `src/objects.ts`, `placeObject` / `pressSand` wiring in `src/main.ts`, `AGENTS.md`; disjoint from writer. (3) Contract: basin pattern cap 0.95 m; all non-basin 0.6 m; lower bound 0.004 m; no exported changes; new bridge test radius 0.7728 m / centre ~8 mm / cleanup. (4) Acceptance: PASS / ISSUES FOUND with exact line numbers and numerical proof; no edits; no builds/selftests (main runs gate and reversion test). (5) Do NOT touch: any file; no git commits/resets; no other subagents.
+- **Report (subagent findings): VERDICT PASS.**
+  - **Cap logic:** `maxRadius = brush.pattern === 'basin' ? 0.95 : 0.6` at line 295, `R = clamp(brush.radius, 0.004, maxRadius)` line 296. `R` is used consistently throughout `applyBrush`: bounds lines 298-301, grid indices lines 305-308, `R2 = R * R` cutoff, and all mask smoothsteps. No correctness bugs.
+  - **Non-basin stamps unchanged:** all non-basin patterns/tools keep the 0.6 m cap; `tools.ts` `PATTERN_MAX_RADIUS = 0.45` is well below 0.6; existing pattern-cap/preview checks (selftest lines 1300-1337) remain valid. No exported contract changes; `package.json` / `vite.config.ts` / save schema untouched.
+  - **Bridge test / placement / cleanup:** `createObjectDepression` footprint 0.672 (unclamped) -> radius 0.7728 m <= 0.95 cap, not truncated; `placeObject('arched-bridge', 0, 0, 0, 1.4)` succeeds (scale 1.4 allowed, no objects present, in bounds); raw `Float32Array` offsets accessible; 2e-6 change threshold valid; cleanup `removeObject` + 120 ms + `cleanFlat` (lines 1393-1395) correct. No silent runtime failures.
+  - **Reversion-failure numerical proof:** expected radius 0.7728 m; assertion lower bound 0.7728 - 0.02 = **0.7528 m** (line 1390), upper bound 0.7808 m (line 1389). With cap reverted to 0.6 m, changed samples are limited to radius <= 0.6, so `maxDist <= ~0.6 < 0.7528` -> lower-bound assertion FAILS -> test FAILS. `0.6 < 0.7528` proven. `centreDrop` 8.65 mm lies in `[6.6, 9.4]`, changed radius 0.771 m lies in `[0.7528, 0.7808]`, 20203 samples consistent with radius ~0.7728.
+  - **Check-count note:** reviewer counted 116 static `check(` call sites but could not run the selftest; reported runtime 114/114 as unverifiable from static reading (some checks are in conditionals/loops). Main-agent runtime gate below confirms **114/114** executed checks.
+  - Explicitly made no edits and ran no builds/selftests.
+- **Main-agent verification of Delegation 4:**
+  - Read the full reviewer report and re-checked the cited `src/sand.ts` lines 293-308, `scripts/selftest.mjs` lines 1349-1395 and surrounding cleanup. Confirmed the cap logic, expected radius arithmetic, assertion bounds, and non-basin behavior.
+  - **Empirical reversion test (main agent):** temporarily changed `src/sand.ts` line 295 to `const maxRadius = brush.pattern === 'basin' ? 0.6 : 0.6;`, ran `npm run build` PASS, then `ZEN_SELFTEST_PHASE=7 npm run selftest`: **100/101 checks passed, 1 failed** - only the new case failed: `[FAIL] Arched-bridge max-scale depression: basin radius ≈ 0.7728 m, centre ≈ 8 mm — centre drop 8.65 mm, changed radius 0.598 m (expected 0.773 m), 12180 samples`. All other phase-7 checks (including pattern cap/preview and object depression) passed. Restored line 295 to `? 0.95 : 0.6` and verified `git diff -- src/sand.ts` matches the intended fix exactly.
+  - Reviewer verdict PASS accepted; static-call-count note resolved by runtime 114/114 below.
+
+### Main-agent final verification and gate
+
+- **Diff:** `src/sand.ts` +3/-1 (`maxRadius` pattern-aware cap at lines 293-296), `scripts/selftest.mjs` +47/-0 (bridge max-scale depression test lines 1349-1395). No other files edited by either subagent; no contract changes; no commit made (only working tree + this log).
+- **Build:** `npm run build` - **PASS** (`tsc --noEmit` clean, 23 modules, CSS 21.91 kB, JS 724.13 kB + lazy `three.webgpu` 633.83 kB).
+- **Selftest (final, full ALL):** `npm run selftest` - **PASS, 114/114 checks** (113 prior + 1 new). New case: `[PASS] Arched-bridge max-scale depression: basin radius ≈ 0.7728 m, centre ≈ 8 mm — centre drop 8.65 mm, changed radius 0.771 m (expected 0.773 m), 20203 samples`. Idle 100 FPS / continuous raking 100 FPS; zero console errors across WebGPU auto + forced-WebGL paths.
+- **Pair-cycle outcome:** fix verified end-to-end: basin stamps up to 0.95 m, non-basin cap remains 0.6 m, new selftest passes at 114/114 and demonstrably fails when the cap is reverted to 0.6. 2 delegations logged for this cycle (writer + reviewer; max 2 concurrent respected; reviewer started after writer completed), no retries beyond the coder's one internal cleanup fix, no LOCAL UNAVAILABLE.

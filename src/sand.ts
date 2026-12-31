@@ -291,7 +291,9 @@ export class SandField {
    * otherwise every call is its own undo step.
    */
   applyBrush(cx: number, cz: number, brush: BrushStamp): void {
-    const R = clamp(brush.radius, 0.004, 0.6);
+    // Basin stamps follow large scaled object footprints (radius up to 0.95 m); every non-basin stamp keeps the 0.6 m cap.
+    const maxRadius = brush.pattern === 'basin' ? 0.95 : 0.6;
+    const R = clamp(brush.radius, 0.004, maxRadius);
     const depth = Math.abs(brush.depth);
     const wx0 = Math.max(cx - R, -SAND_HALF_W);
     const wx1 = Math.min(cx + R, SAND_HALF_W);

@@ -1346,6 +1346,53 @@ async function main() {
         window.__zen.armObject(null);
         window.__zen.selectObject(null);
       });
+      // Iteration-2: arched-bridge at max scale 1.4 — large basin depression (radius 0.7728 m).
+      const bridgeBefore = await page.evaluate(() => {
+        window.__bridgeBeforeOffsets = Float32Array.from(window.__zen.sand.offsets);
+        return window.__zen.sand.getHeight(0, 0);
+      });
+      const bridgePlaced = await page.evaluate(() => window.__zen.placeObject('arched-bridge', 0, 0, 0, 1.4));
+      await page.waitForTimeout(160);
+      const bridgeProbe = await page.evaluate(() => {
+        const s = window.__zen.sand;
+        const before = window.__bridgeBeforeOffsets;
+        delete window.__bridgeBeforeOffsets;
+        const cx = 0;
+        const cz = 0;
+        const footprint = 0.48 * 1.4;
+        const expectedRadius = footprint * 1.15;
+        const dx = 3.0 / 255;
+        const dz = 2.0 / 255;
+        let maxDist = 0;
+        let changed = 0;
+        for (let iz = 0; iz < 256; iz++) {
+          for (let ix = 0; ix < 256; ix++) {
+            const i = iz * 256 + ix;
+            if (Math.abs(s.offsets[i] - before[i]) > 2e-6) {
+              changed++;
+              const wx = -1.5 + ix * dx;
+              const wz = -1.0 + iz * dz;
+              maxDist = Math.max(maxDist, Math.hypot(wx - cx, wz - cz));
+            }
+          }
+        }
+        const centerAfter = s.getHeight(cx, cz);
+        return { centerAfter, maxDist, changed, expectedRadius };
+      });
+      const bridgeCenterDrop = bridgeBefore - bridgeProbe.centerAfter;
+      check(
+        'Arched-bridge max-scale depression: basin radius ≈ 0.7728 m, centre ≈ 8 mm',
+        bridgePlaced !== null &&
+          bridgePlaced.scale === 1.4 &&
+          bridgeCenterDrop >= 0.0066 &&
+          bridgeCenterDrop <= 0.0094 &&
+          bridgeProbe.maxDist <= bridgeProbe.expectedRadius + 0.008 &&
+          bridgeProbe.maxDist >= bridgeProbe.expectedRadius - 0.02,
+        `centre drop ${(bridgeCenterDrop * 1000).toFixed(2)} mm, changed radius ${bridgeProbe.maxDist.toFixed(3)} m (expected ${bridgeProbe.expectedRadius.toFixed(3)} m), ${bridgeProbe.changed} samples`,
+      );
+      await page.evaluate((id) => window.__zen.removeObject(id), bridgePlaced?.id ?? null);
+      await page.waitForTimeout(120);
+      await cleanFlat();
       const panelFixture = await page.evaluate(() => {
         const ids = [];
         for (const [type, x, z, rot] of [
