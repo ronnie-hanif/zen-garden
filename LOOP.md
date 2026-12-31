@@ -131,7 +131,35 @@ _In progress — final summary will be written after Phase 6._
 
 ## Phase 4 — Save system + gallery + export/import
 
-_Pending._
+**Delivered**
+- `src/save.ts`: version-1 `GardenSave` contract (`version, name, savedAt, sand, objects, lighting, camera{ x,y,z,tx,ty,tz }, thumbnail?`), shape validator `isValidGarden`, name normalizer, `uniqueGardenName`, and the `saves` API required by AGENTS.md:
+  - `list()` newest-first clones, `load(name)`, `store(save)` create/update (validates, throws friendly quota error when localStorage is full), `remove(name)`, `duplicate(name)` → unique "… copy" name, `exportJSON(name)` pretty-printed single-file JSON, `importJSON(json)` (rejects non-JSON, wrong version, bad shape; never silently overwrites — collisions become "Name (imported)" / numbered).
+  - Extra `saves.rename(old, new)` (refuses to clobber another garden) and `autosave` slot (`write` / `read` / `clear`) under a separate key. localStorage storage key: `zen-garden.saves.v1`; autosave: `zen-garden.autosave.v1`. In-memory fallback when localStorage is blocked; quota errors are surfaced to the user.
+- `src/main.ts` save wiring:
+  - Garden panel (now visible in both modes): Current garden name, `#autosave-status`, name input + Save (create or update by typed/current name, Enter works), Save As New (always a fresh unique name: typed name → current name → "… copy 2"), Gallery, Export JSON, Import JSON.
+  - `captureGarden()` snapshots compressed sand (`SandField.serialize`), plain objects, current lighting preset, live camera position + orbit target, and a **real canvas snapshot**: renders a fresh frame, center-crops 16:10, writes a 480×300 JPEG (quality 0.82) that rejects blank/uniform captures. Works on forced WebGL and on WebGPU (verified: 14.8 KB JPEG from the WebGPU canvas in headless Chrome).
+  - `applySaveToScene()` validates first (unknown object types / corrupt sand abort before mutating, via `SandField.deserialize`'s parse-before-commit), replaces objects without stamping depressions, restores sand, lighting (`applyLighting` + lantern glow + exposure + shadow refresh), and camera/target exactly, resets selection/inspector/mode hints.
+  - Autosave: every 30 s (`setInterval`), on `pagehide`, `beforeunload`, and when the tab becomes hidden. Status shows "Autosaved HH:MM". The latest draft is restored into the garden on next startup as "Draft restored" (explicit saved gardens stay in the Gallery); `hasSavedCurrent` still reflects whether a gallery record exists.
+  - Gallery overlay: responsive grid of cards with 16:10 thumbnail, name, localized date, "Current" badge, and Load / Rename / Duplicate / Export / Delete actions. Rename swaps the card title for an inline input + Save name / Cancel (Enter/Escape supported). Duplicate/Delete re-render and toast. Delete of the current garden clears the Current badge. Overlay closes via Close, backdrop click, or Escape. All user strings use `textContent`; imported thumbnails must match a strict `data:image/(png|jpeg|webp);base64` pattern.
+  - Export button downloads the **live** garden (including unsaved edits) as `<name>.zen-garden.json`; gallery card Export downloads the stored JSON via `saves.exportJSON`. Import uses a hidden file input, rolls back the stored record if the embedded sand/objects cannot be applied, and surfaces "Import failed: …" on bad files.
+  - Kitchen-sink debug hooks added for tests: `getCurrentName`, `getLighting`, `setLighting`, `captureSave`, `applySave`, `autosaveNow`.
+
+**Decisions**
+- **D020 — Save vs Save As New.** `Save` writes under the typed name (or the current name when the field is empty), updating that record if it already exists. `Save As New` never overwrites: it derives a base from the typed name, current "… copy", or "Untitled Garden", then applies the next free numbered suffix.
+- **D021 — Imported name collisions are suffixed, never overwritten.** Importing a file named like an existing garden stores it as "Name (imported)" then "Name (imported) 2", etc., and loads it immediately as the current garden.
+- **D022 — Autosave draft is restored on startup.** The brief requires autosave every 30 s and on unload; restoring the draft on reload makes that autosave actually useful. Gallery explicitly lists only named saves.
+- **D023 — Thumbnail is a clean 3D canvas snapshot, not a full-page screenshot.** Drawing the Three.js canvas into an offscreen 2D canvas excludes HUD overlays and gives consistent 16:10 gallery images; variance sampling guards against blank backbuffers.
+- **D024 — Single localStorage record per save with compressed sand strings.** Measured: 256×256 raked heightfield serializes to ~88 KB base64, a full save JSON export with thumbnail is ~113 KB. Typical use (a handful of gardens) stays well inside the 5 MB origin quota; quota errors are caught and toasted.
+
+**Gate**
+- `npm run build` — PASS.
+- `npm run selftest` — PASS, 77/77 checks (first run 76/77: thumbnail prefix assertion sliced 23 chars including comma; test fixed, not app code). New checks: save record shape + exact sand/objects/lighting/camera + JPEG thumbnail; HUD current name + cleared field; gallery grid/Current badge/thumbnail; Duplicate → Rename → Delete through gallery UI; Save As New keeps both saves; Gallery Load restores exactly; autosave on unload + startup restore identically; wrecked live state → Gallery Load restores exactly; Escape + Close hide overlay; Export downloads 113 KB `.zen-garden.json` with all fields; Import restores live state and creates "Selftest Sanctuary (imported)"; invalid version import rejected with error toast and no state/storage change; autosave helper captures the 7-object live garden without altering gallery saves.
+- Visual check (agent-browser, forced WebGL): gallery overlay with one card, golden-hour thumbnail, Current badge and all five actions renders cleanly; card and overlay styling match earth-tone HUD.
+- WebGPU spot check: saving captures a valid JPEG data URL from the WebGPU canvas and produces no console errors (only a Chromium warning about powerPreference being ignored by requestAdapter on Windows).
+
+**Notes / follow-ups**
+- The 30 s autosave interval is wired to the same `autosaveNow(false)` path verified by tests; the wait is not simulated in the selftest to keep it fast. Unload and manual invocations are covered.
+- Phase 5 lighting UI will call the existing `setLighting`/`applyLightingPreset` path and switch the active lighting card; lighting section is still hidden in the HUD until then.
 
 ## Phase 5 — Lighting presets + realism loops
 

@@ -741,6 +741,287 @@ async function main() {
       );
     }
 
+    // ── 6. Save system, gallery, export/import, autosave ────────────────
+    if (PHASE >= 4) {
+      section('Save system — named saves, gallery CRUD, reload, export/import, autosave');
+
+      const readSaves = () =>
+        page.evaluate(() => {
+          const all = JSON.parse(localStorage.getItem('zen-garden.saves.v1') || '{}');
+          const out = {};
+          for (const [k, v] of Object.entries(all)) {
+            out[k] = {
+              version: v.version,
+              savedAt: v.savedAt,
+              sand: v.sand,
+              objects: v.objects,
+              lighting: v.lighting,
+              camera: v.camera,
+              thumbKind: typeof v.thumbnail === 'string' ? v.thumbnail.slice(0, 23) : null,
+              thumbLen: typeof v.thumbnail === 'string' ? v.thumbnail.length : 0,
+            };
+          }
+          return out;
+        });
+      const liveState = () =>
+        page.evaluate(() => ({
+          name: window.__zen.getCurrentName(),
+          sand: window.__zen.sand.serialize(),
+          objects: window.__zen.getObjects(),
+          lighting: window.__zen.getLighting(),
+          camera: {
+            x: window.__zen.camera.position.x,
+            y: window.__zen.camera.position.y,
+            z: window.__zen.camera.position.z,
+            tx: window.__zen.controls.target.x,
+            ty: window.__zen.controls.target.y,
+            tz: window.__zen.controls.target.z,
+          },
+        }));
+      const camClose = (a, b, eps = 1e-5) => ['x', 'y', 'z', 'tx', 'ty', 'tz'].every((k) => Math.abs(a[k] - b[k]) <= eps);
+      const sameGarden = (a, b) =>
+        a.sand === b.sand && JSON.stringify(a.objects) === JSON.stringify(b.objects) && a.lighting === b.lighting && camClose(a.camera, b.camera);
+
+      // Build a distinctive garden: two rake strokes, six objects, golden lighting, off-default camera.
+      await cleanFlat();
+      await page.keyboard.press('1');
+      await dragWorld([-0.85, 0.09, 0.18], [0.85, 0.09, 0.18], 34);
+      await dragWorld([-0.7, 0.09, -0.02], [0.62, 0.09, -0.06], 30);
+      const setup = await page.evaluate(() => {
+        window.__zen.setLighting('golden');
+        const ok = [];
+        ok.push(!!window.__zen.placeObject('rock-round-large', -0.85, -0.32, 0.4));
+        ok.push(!!window.__zen.placeObject('moss-patch', -0.85, -0.32, 0.3));
+        ok.push(!!window.__zen.placeObject('pine-bonsai', 0.5, -0.42, 0.3));
+        ok.push(!!window.__zen.placeObject('stone-lantern', 1.05, -0.35, 0.25));
+        ok.push(!!window.__zen.placeObject('water-basin', -0.85, 0.45, 0));
+        ok.push(!!window.__zen.placeObject('arched-bridge', 0.45, 0.42, 0.05));
+        window.__zen.camera.position.set(1.15, 2.1, 2.9);
+        window.__zen.controls.target.set(0.08, 0.18, -0.04);
+        window.__zen.controls.update();
+        return ok;
+      });
+      await page.waitForTimeout(220);
+      check('Save test fixture: 6 objects placed, golden lighting, custom camera', setup.every(Boolean), setup.join(', '));
+      const savedLive = await liveState();
+
+      // Save via the real HUD.
+      await page.fill('#save-name', 'Selftest Sanctuary');
+      await page.click('#save-btn');
+      await page.waitForTimeout(260);
+      const afterSave = await readSaves();
+      const rec = afterSave['Selftest Sanctuary'];
+      const toastAfterSave = await page.evaluate(() => document.getElementById('toast')?.textContent ?? '');
+      check(
+        'Save writes a named version-1 garden to localStorage',
+        !!rec && rec.version === 1 && rec.sand === savedLive.sand && JSON.stringify(rec.objects) === JSON.stringify(savedLive.objects) && rec.lighting === 'golden' && camClose(rec.camera, savedLive.camera, 1e-9),
+        `name "Selftest Sanctuary", ${rec?.objects.length ?? 0} objects, sand ${rec?.sand.length ?? 0} chars`,
+      );
+      check(
+        'Save captures a canvas thumbnail at save time (JPEG/PNG data, not placeholder)',
+        rec?.thumbKind === 'data:image/jpeg;base64,' && rec.thumbLen > 1000,
+        `${rec?.thumbKind}, ${rec?.thumbLen} chars`,
+      );
+      const nameAfterSave = await page.evaluate(() => ({ current: window.__zen.getCurrentName(), label: document.getElementById('current-garden-name')?.textContent, input: document.getElementById('save-name')?.value }));
+      check('HUD shows the saved garden name as current and clears the name field', nameAfterSave.current === 'Selftest Sanctuary' && nameAfterSave.label === 'Selftest Sanctuary' && nameAfterSave.input === '' && /Saved/.test(toastAfterSave), toastAfterSave);
+
+      // Gallery CRUD: duplicate → rename → delete.
+      await page.click('#gallery-btn');
+      await page.waitForTimeout(160);
+      const galleryOpen = await page.evaluate(() => ({
+        hidden: document.getElementById('gallery-overlay')?.hidden,
+        cards: Array.from(document.querySelectorAll('.gallery-card')).map((c) => c.getAttribute('data-garden-name')),
+        badge: document.querySelector('.gallery-card .gallery-badge')?.textContent,
+        hasImg: !!document.querySelector('.gallery-card .gallery-thumb img'),
+      }));
+      check(
+        'Gallery opens as a grid with thumbnail, name, date and Current badge',
+        galleryOpen.hidden === false && galleryOpen.cards.length === 1 && galleryOpen.cards[0] === 'Selftest Sanctuary' && galleryOpen.badge === 'Current' && galleryOpen.hasImg === true,
+        JSON.stringify(galleryOpen),
+      );
+      await page.click('.gallery-card[data-garden-name="Selftest Sanctuary"] [data-action="duplicate"]');
+      await page.waitForTimeout(160);
+      const afterDup = await page.evaluate(() => Array.from(document.querySelectorAll('.gallery-card')).map((c) => c.getAttribute('data-garden-name')));
+      check('Duplicate creates a new "… copy" garden and shows it in the gallery', afterDup.length === 2 && afterDup.includes('Selftest Sanctuary copy'), afterDup.join(' | '));
+
+      await page.click('.gallery-card[data-garden-name="Selftest Sanctuary copy"] [data-action="rename"]');
+      await page.waitForTimeout(120);
+      await page.fill('.rename-input', 'Morning Study');
+      await page.click('.rename-row .btn.primary');
+      await page.waitForTimeout(180);
+      const afterRename = await page.evaluate(() => ({
+        cards: Array.from(document.querySelectorAll('.gallery-card')).map((c) => c.getAttribute('data-garden-name')),
+        stored: Object.keys(JSON.parse(localStorage.getItem('zen-garden.saves.v1') || '{}')).sort(),
+      }));
+      check('Rename edits the garden name in the gallery and in storage', afterRename.cards.includes('Morning Study') && !afterRename.cards.includes('Selftest Sanctuary copy') && afterRename.stored.includes('Morning Study'), afterRename.cards.join(' | '));
+
+      await page.click('.gallery-card[data-garden-name="Morning Study"] [data-action="delete"]');
+      await page.waitForTimeout(160);
+      const afterDel = await page.evaluate(() => ({
+        cards: Array.from(document.querySelectorAll('.gallery-card')).map((c) => c.getAttribute('data-garden-name')),
+        stored: Object.keys(JSON.parse(localStorage.getItem('zen-garden.saves.v1') || '{}')),
+      }));
+      check('Delete removes the garden from the gallery and localStorage', afterDel.cards.length === 1 && afterDel.cards[0] === 'Selftest Sanctuary' && afterDel.stored.length === 1, afterDel.stored.join(', '));
+      await page.click('#gallery-close');
+      await page.waitForTimeout(120);
+      check('Gallery Close button hides the overlay', await page.evaluate(() => document.getElementById('gallery-overlay')?.hidden === true));
+
+      // Save As New under a fresh name.
+      await page.fill('#save-name', 'Second Garden');
+      await page.click('#save-as-btn');
+      await page.waitForTimeout(260);
+      const afterSaveAs = await readSaves();
+      const nameAfterAs = await page.evaluate(() => window.__zen.getCurrentName());
+      check('Save As New creates a separate named save without touching the first', Object.keys(afterSaveAs).length === 2 && !!afterSaveAs['Second Garden'] && !!afterSaveAs['Selftest Sanctuary'] && nameAfterAs === 'Second Garden', Object.keys(afterSaveAs).join(', '));
+
+      // Load the canonical garden back through the gallery; state must match the saved record exactly.
+      await page.click('#gallery-btn');
+      await page.waitForTimeout(140);
+      await page.click('.gallery-card[data-garden-name="Selftest Sanctuary"] [data-action="load"]');
+      await page.waitForTimeout(320);
+      const reloadedCanonical = await liveState();
+      const expected = {
+        sand: afterSave['Selftest Sanctuary'].sand,
+        objects: afterSave['Selftest Sanctuary'].objects,
+        lighting: afterSave['Selftest Sanctuary'].lighting,
+        camera: afterSave['Selftest Sanctuary'].camera,
+      };
+      check(
+        'Gallery Load restores sand, objects, lighting and camera exactly from a saved garden',
+        sameGarden(reloadedCanonical, expected) && reloadedCanonical.name === 'Selftest Sanctuary',
+        `sand ${reloadedCanonical.sand.length} chars, ${reloadedCanonical.objects.length} objects, ${reloadedCanonical.lighting}`,
+      );
+      check('Gallery Load closes the overlay and updates the Current badge source', await page.evaluate(() => document.getElementById('gallery-overlay')?.hidden === true && document.getElementById('current-garden-name')?.textContent === 'Selftest Sanctuary'));
+
+      // Reload the page: beforeunload autosaves, startup restores the draft identically.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => window.__zen?.ready === true, null, { timeout: 20000 });
+      await page.waitForTimeout(360);
+      const afterReload = await liveState();
+      const autoInfo = await page.evaluate(() => {
+        const raw = localStorage.getItem('zen-garden.autosave.v1');
+        if (!raw) return null;
+        const a = JSON.parse(raw);
+        return { version: a.version, name: a.name, sand: a.sand, objects: a.objects, lighting: a.lighting, camera: a.camera, savedAt: a.savedAt };
+      });
+      check(
+        'Autosave writes the draft on unload and the reloaded page restores it identically',
+        !!autoInfo && autoInfo.version === 1 && sameGarden(afterReload, expected) && afterReload.name === 'Selftest Sanctuary',
+        `draft "${autoInfo?.name}", ${autoInfo?.objects.length ?? 0} objects, sand ${autoInfo?.sand.length ?? 0} chars`,
+      );
+
+      // Deliberately wreck the live garden, then reload the saved copy from the Gallery (not from autosave).
+      await page.evaluate(() => {
+        window.__zen.setMode('rake');
+        for (const o of window.__zen.getObjects()) window.__zen.removeObject(o.id);
+        const s = window.__zen.sand;
+        s.clearHistory();
+        s.reset();
+        s.beginStroke();
+        s.applyBrush(0, 0, { radius: 0.2, depth: 0.006, mode: 'line', spacing: 0.02, angle: 0.6 });
+        s.endStroke();
+        window.__zen.setLighting('noon');
+        window.__zen.camera.position.set(0, 3.3, 3.95);
+        window.__zen.controls.target.set(0, 0.08, 0.02);
+        window.__zen.controls.update();
+      });
+      await page.waitForTimeout(200);
+      const wrecked = await liveState();
+      await page.click('#gallery-btn');
+      await page.waitForTimeout(160);
+      const galleryCardsAfterReload = await page.evaluate(() => Array.from(document.querySelectorAll('.gallery-card')).map((c) => c.getAttribute('data-garden-name')));
+      await page.click('.gallery-card[data-garden-name="Selftest Sanctuary"] [data-action="load"]');
+      await page.waitForTimeout(340);
+      const loadedAgain = await liveState();
+      check(
+        'Save → reload → Load restores the garden identically (sand, objects, lighting, camera)',
+        !sameGarden(wrecked, expected) && sameGarden(loadedAgain, expected) && galleryCardsAfterReload.length === 2,
+        `cards: ${galleryCardsAfterReload.join(', ')}; restored ${loadedAgain.objects.length} objects, ${loadedAgain.lighting}, sand ${loadedAgain.sand.length} chars`,
+      );
+
+      // Gallery closes with Escape too.
+      await page.click('#gallery-btn');
+      await page.waitForTimeout(120);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(120);
+      check('Escape closes the gallery overlay', await page.evaluate(() => document.getElementById('gallery-overlay')?.hidden === true));
+
+      // Export the live garden as a single JSON download.
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#export-btn')]);
+      const exportPath = path.join(os.tmpdir(), `zen-selftest-export-${Date.now()}.json`);
+      await download.saveAs(exportPath);
+      const exported = JSON.parse(fs.readFileSync(exportPath, 'utf8'));
+      const exportOk =
+        exported.version === 1 &&
+        exported.name === 'Selftest Sanctuary' &&
+        exported.sand === expected.sand &&
+        JSON.stringify(exported.objects) === JSON.stringify(expected.objects) &&
+        exported.lighting === 'golden' &&
+        camClose(exported.camera, expected.camera, 1e-9) &&
+        typeof exported.thumbnail === 'string' &&
+        exported.thumbnail.startsWith('data:image/jpeg');
+      check(
+        'Export downloads one self-contained version-1 JSON file (sand, objects, lighting, camera, thumbnail)',
+        exportOk && download.suggestedFilename().endsWith('.zen-garden.json'),
+        `${download.suggestedFilename()}, ${fs.statSync(exportPath).size} bytes`,
+      );
+
+      // Import that file through the hidden file input: name collision resolves to "… (imported)" and restores state.
+      const savesBeforeImport = await readSaves();
+      await page.setInputFiles('#import-file', exportPath);
+      await page.waitForTimeout(520);
+      const savesAfterImport = await readSaves();
+      const afterImport = await liveState();
+      check(
+        'Import loads an exported JSON file into the live garden and records it as a new save',
+        afterImport.name === 'Selftest Sanctuary (imported)' &&
+          sameGarden(afterImport, expected) &&
+          Object.keys(savesAfterImport).length === Object.keys(savesBeforeImport).length + 1 &&
+          !!savesAfterImport['Selftest Sanctuary (imported)'],
+        `saves: ${Object.keys(savesAfterImport).sort().join(', ')}`,
+      );
+
+      // Invalid import is rejected without changing state or storage.
+      const badPath = path.join(os.tmpdir(), `zen-selftest-bad-${Date.now()}.json`);
+      fs.writeFileSync(badPath, JSON.stringify({ version: 2, name: 'Bad', sand: 'x', objects: [], lighting: 'noon', camera: {} }));
+      await page.setInputFiles('#import-file', badPath);
+      await page.waitForTimeout(320);
+      const badImport = await page.evaluate(() => ({
+        toast: document.getElementById('toast')?.textContent ?? '',
+        isError: document.getElementById('toast')?.classList.contains('error'),
+        current: window.__zen.getCurrentName(),
+      }));
+      const savesAfterBad = await readSaves();
+      check(
+        'Invalid import (unsupported version) is rejected with an error toast and no state change',
+        badImport.isError === true && /Import failed/.test(badImport.toast) && badImport.current === 'Selftest Sanctuary (imported)' && Object.keys(savesAfterBad).length === Object.keys(savesAfterImport).length,
+        badImport.toast,
+      );
+
+      // Autosave helper (same path the 30 s interval / unload hooks call) writes the live draft.
+      const autoBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('zen-garden.autosave.v1') || 'null'));
+      await page.evaluate(() => {
+        window.__zen.setMode('build');
+        window.__zen.placeObject('rock-jagged-small', 0.0, -0.65, 0.4);
+        window.__zen.autosaveNow(false);
+      });
+      await page.waitForTimeout(180);
+      const autoAfter = await page.evaluate(() => JSON.parse(localStorage.getItem('zen-garden.autosave.v1') || 'null'));
+      const liveAfterAuto = await liveState();
+      check(
+        'Autosave draft updates to the live garden (new object + heightfield) without touching the gallery saves',
+        !!autoAfter && autoBefore && autoAfter.savedAt >= autoBefore.savedAt && autoAfter.objects.length === 7 && autoAfter.sand === liveAfterAuto.sand && Object.keys(await readSaves()).length === 3,
+        `draft objects ${autoBefore?.objects.length} → ${autoAfter?.objects.length}, draft sand ${autoAfter?.sand.length} chars`,
+      );
+
+      try {
+        fs.unlinkSync(exportPath);
+        fs.unlinkSync(badPath);
+      } catch {
+        /* temp cleanup is best-effort */
+      }
+    }
+
     // ── further phases get appended below as the app grows ──────────────
     await webgl.context.close();
   } finally {

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { WebGPURenderer } from 'three/webgpu';
 import './style.css';
-import { applyLighting } from './lighting';
+import { applyLighting, lanternGlow, type LightingPreset } from './lighting';
+import { autosave, isValidGarden, normalizeGardenName, saves, uniqueGardenName, type GardenSave } from './save';
 import {
   OBJECT_CATEGORY_LABELS,
   OBJECT_LIBRARY,
@@ -72,6 +73,12 @@ interface ZenDebug {
   armObject: (type: string | null) => void;
   canPlaceAt: (type: string, x: number, z: number, scale?: number, ignoreId?: string | null) => boolean;
   auditLibrary: () => Array<{ id: string; label: string; w: number; h: number; d: number; top: number; minY: number; longest: number; footprint: number }>;
+  getCurrentName: () => string;
+  getLighting: () => LightingPreset;
+  setLighting: (preset: LightingPreset) => void;
+  captureSave: (name?: string, withThumbnail?: boolean) => GardenSave;
+  applySave: (save: GardenSave) => void;
+  autosaveNow: (announce?: boolean) => void;
 }
 
 declare global {
@@ -229,9 +236,15 @@ async function boot(): Promise<void> {
       : 'Rendering with Three.js WebGLRenderer (WebGPU unavailable or forced off)';
 
   const scene = new THREE.Scene();
-  applyLighting(scene, 'noon');
-  setLanternGlow(0.35);
-  renderer.toneMappingExposure = Number(scene.userData.exposure ?? 1);
+  let currentLighting: LightingPreset = 'noon';
+  const applyLightingPreset = (preset: LightingPreset): void => {
+    currentLighting = preset;
+    applyLighting(scene, preset);
+    setLanternGlow(lanternGlow(preset));
+    renderer.toneMappingExposure = Number(scene.userData.exposure ?? 1);
+    requestShadowUpdate();
+  };
+  applyLightingPreset('noon');
 
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.03, 80);
   camera.position.copy(VIEWS.reset.position);
@@ -742,6 +755,16 @@ async function boot(): Promise<void> {
       id = `obj-${objectSeq++}`;
     } while (objectGroups.has(id));
     return id;
+  }
+
+  /** Keeps generated ids unique after loading a garden that already uses obj-N ids. */
+  function syncObjectSeq(): void {
+    let max = 0;
+    for (const o of placedObjects) {
+      const m = /^obj-(\d+)$/.exec(o.id);
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+    objectSeq = Math.max(objectSeq, max + 1);
   }
 
   /** Tray bounds + object–object overlap rule: only moss-under-rock pairs may overlap. */
@@ -1263,6 +1286,11 @@ async function boot(): Promise<void> {
     const target = ev.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
     const key = ev.key.toLowerCase();
+    if (key === 'escape' && !galleryOverlay.hidden) {
+      ev.preventDefault();
+      closeGallery();
+      return;
+    }
     if (ev.ctrlKey || ev.metaKey) {
       if (key === 'z') {
         ev.preventDefault();
@@ -1369,6 +1397,510 @@ async function boot(): Promise<void> {
   updateBrushRingRadius();
   syncToolUI();
 
+  // ── Save system, autosave, gallery, export/import ──────────────────────
+  const currentNameEl = $('current-garden-name');
+  const autosaveStatusEl = $('autosave-status');
+  const saveNameInput = $<HTMLInputElement>('save-name');
+  const saveBtn = $<HTMLButtonElement>('save-btn');
+  const saveAsBtn = $<HTMLButtonElement>('save-as-btn');
+  const galleryBtn = $<HTMLButtonElement>('gallery-btn');
+  const exportBtn = $<HTMLButtonElement>('export-btn');
+  const importBtn = $<HTMLButtonElement>('import-btn');
+  const importFileInput = $<HTMLInputElement>('import-file');
+  const galleryOverlay = $('gallery-overlay');
+  const galleryGrid = $('gallery-grid');
+  const galleryEmpty = $('gallery-empty');
+  const gallerySubtitle = $('gallery-subtitle');
+  const galleryCloseBtn = $<HTMLButtonElement>('gallery-close');
+
+  const SAFE_THUMB = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$/;
+  let currentGardenName = 'Untitled Garden';
+  let hasSavedCurrent = false;
+  let renamingName: string | null = null;
+
+  function refreshGardenNameUI(): void {
+    currentNameEl.textContent = currentGardenName;
+  }
+
+  function setSaveStatus(text: string, good = true): void {
+    autosaveStatusEl.textContent = text;
+    autosaveStatusEl.classList.toggle('saved', good && text.length > 0);
+  }
+
+  function safeFileName(name: string): string {
+    return normalizeGardenName(name)
+      .replace(/[\\/:*?"<>|]+/g, '-')
+      .replace(/\s+/g, '_');
+  }
+
+  /** Copies the current 3D canvas into a 480×300 JPEG data URL for gallery thumbnails. */
+  function captureThumbnail(): string | undefined {
+    try {
+      if (sandField.version !== lastSandVersion) {
+        lastSandVersion = sandField.version;
+        updateSandSurface();
+      }
+      controls.update();
+      renderer.render(scene, camera);
+      const src = renderer.domElement as HTMLCanvasElement;
+      const sw = src.width;
+      const sh = src.height;
+      if (sw < 8 || sh < 8) return undefined;
+      const targetAspect = 16 / 10;
+      let cw = sw;
+      let ch = Math.round(sw / targetAspect);
+      if (ch > sh) {
+        ch = sh;
+        cw = Math.round(sh * targetAspect);
+      }
+      const sx = Math.round((sw - cw) / 2);
+      const sy = Math.round((sh - ch) / 2);
+      const c = document.createElement('canvas');
+      c.width = 480;
+      c.height = 300;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return undefined;
+      ctx.fillStyle = '#2e2b27';
+      ctx.fillRect(0, 0, 480, 300);
+      ctx.drawImage(src, sx, sy, cw, ch, 0, 0, 480, 300);
+      // Reject blank or uniform captures (e.g. an unreadable backbuffer) so the gallery uses its placeholder.
+      const sample = ctx.getImageData(0, 0, 480, 300).data;
+      let sum = 0;
+      let sumSq = 0;
+      let n = 0;
+      for (let i = 0; i < sample.length; i += 4 * 97) {
+        const l = sample[i] * 0.299 + sample[i + 1] * 0.587 + sample[i + 2] * 0.114;
+        sum += l;
+        sumSq += l * l;
+        n++;
+      }
+      const mean = sum / n;
+      const variance = sumSq / n - mean * mean;
+      if (!(variance > 10)) return undefined;
+      const url = c.toDataURL('image/jpeg', 0.82);
+      return url.length > 600 ? url : undefined;
+    } catch (err) {
+      console.warn('[zen] Thumbnail capture failed:', err);
+      return undefined;
+    }
+  }
+
+  /** Snapshots the live garden into a version-1 GardenSave. */
+  function captureGarden(name = currentGardenName, withThumbnail = true): GardenSave {
+    const save: GardenSave = {
+      version: 1,
+      name: normalizeGardenName(name),
+      savedAt: Date.now(),
+      sand: sandField.serialize(),
+      objects: placedObjects.map((o) => ({ ...o })),
+      lighting: currentLighting,
+      camera: {
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z,
+        tx: controls.target.x,
+        ty: controls.target.y,
+        tz: controls.target.z,
+      },
+    };
+    if (withThumbnail) {
+      const thumb = captureThumbnail();
+      if (thumb) save.thumbnail = thumb;
+    }
+    return save;
+  }
+
+  function clearObjectsForLoad(): void {
+    for (const g of objectGroups.values()) {
+      objectRoot.remove(g);
+      disposeGroup(g);
+    }
+    objectGroups.clear();
+    placedObjects.length = 0;
+    selectedId = null;
+    armedType = null;
+    buildDrag = null;
+    buildRing.visible = false;
+    canvas.classList.remove('is-dragging');
+    setArmedUI();
+    syncInspector();
+    updateSelectionRing();
+    refreshBuildHint();
+  }
+
+  /** Restores sand, objects, lighting and camera from a GardenSave (throws on bad data without partial load). */
+  function applySaveToScene(save: GardenSave): void {
+    if (!isValidGarden(save)) throw new Error('Invalid garden data');
+    for (const o of save.objects) {
+      if (!getObjectDef(o.type)) throw new Error(`Unknown object type "${o.type}"`);
+    }
+    // SandField.deserialize validates before mutating, so a bad payload leaves the current sand intact.
+    sandField.deserialize(save.sand);
+    clearObjectsForLoad();
+    for (const o of save.objects) {
+      const data: PlacedObject = { id: o.id, type: o.type, x: o.x, z: o.z, rotationY: o.rotationY, scale: o.scale };
+      placedObjects.push(data);
+      objectRoot.add(createPlacedGroup(data));
+    }
+    syncObjectSeq();
+    selectedId = null;
+    syncInspector();
+    updateSelectionRing();
+    refreshBuildHint();
+    applyLightingPreset(save.lighting);
+    tween = null;
+    camera.position.set(save.camera.x, save.camera.y, save.camera.z);
+    controls.target.set(save.camera.tx, save.camera.ty, save.camera.tz);
+    controls.update();
+    document.querySelectorAll('#camera-views button.active').forEach((b) => b.classList.remove('active'));
+    requestShadowUpdate();
+  }
+
+  function doSave(): void {
+    try {
+      const typed = saveNameInput.value.trim();
+      const target = normalizeGardenName(typed || currentGardenName);
+      const existed = !!saves.load(target);
+      const stored = saves.store(captureGarden(target, true));
+      currentGardenName = stored.name;
+      hasSavedCurrent = true;
+      saveNameInput.value = '';
+      refreshGardenNameUI();
+      setSaveStatus(existed ? 'Saved · updated' : 'Saved');
+      showToast(existed ? `Updated “${stored.name}”` : `Saved “${stored.name}”`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save garden', true);
+    }
+  }
+
+  function doSaveAsNew(): void {
+    try {
+      const typed = saveNameInput.value.trim();
+      const base = typed || (hasSavedCurrent ? `${currentGardenName} copy` : currentGardenName);
+      const target = uniqueGardenName(base, new Set(saves.list().map((s) => s.name)));
+      const stored = saves.store(captureGarden(target, true));
+      currentGardenName = stored.name;
+      hasSavedCurrent = true;
+      saveNameInput.value = '';
+      refreshGardenNameUI();
+      setSaveStatus('Saved · new');
+      showToast(`Saved as “${stored.name}”`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save garden', true);
+    }
+  }
+
+  function downloadText(filename: string, text: string): void {
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  saveBtn.addEventListener('click', doSave);
+  saveAsBtn.addEventListener('click', doSaveAsNew);
+  saveNameInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      doSave();
+    }
+  });
+
+  exportBtn.addEventListener('click', () => {
+    try {
+      const live = captureGarden(currentGardenName, true);
+      downloadText(`${safeFileName(live.name)}.zen-garden.json`, JSON.stringify(live, null, 2));
+      showToast(`Exported “${live.name}”`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not export garden', true);
+    }
+  });
+
+  importBtn.addEventListener('click', () => importFileInput.click());
+  importFileInput.addEventListener('change', async () => {
+    const file = importFileInput.files?.[0];
+    if (!file) return;
+    let storedName: string | null = null;
+    try {
+      const text = await file.text();
+      const imported = saves.importJSON(text);
+      storedName = imported.name;
+      try {
+        applySaveToScene(imported);
+      } catch (err) {
+        // The stored copy would be unusable (corrupt sand / unknown object); roll it back.
+        saves.remove(imported.name);
+        throw err;
+      }
+      storedName = null;
+      currentGardenName = imported.name;
+      hasSavedCurrent = true;
+      saveNameInput.value = '';
+      refreshGardenNameUI();
+      setSaveStatus('Imported');
+      if (!galleryOverlay.hidden) renderGallery();
+      showToast(`Imported “${imported.name}”`);
+    } catch (err) {
+      if (storedName) saves.remove(storedName);
+      showToast(err instanceof Error ? `Import failed: ${err.message}` : 'Import failed', true);
+    } finally {
+      importFileInput.value = '';
+    }
+  });
+
+  function formatSavedAt(ts: number): string {
+    try {
+      return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
+    } catch {
+      return new Date(ts).toLocaleString();
+    }
+  }
+
+  function makeButton(label: string, extraClass = ''): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = extraClass === 'primary' ? 'btn primary' : `btn ghost ${extraClass}`.trim();
+    b.textContent = label;
+    return b;
+  }
+
+  function renderGallery(): void {
+    const list = saves.list();
+    galleryGrid.textContent = '';
+    galleryEmpty.hidden = list.length > 0;
+    galleryGrid.hidden = list.length === 0;
+    gallerySubtitle.textContent =
+      list.length > 0
+        ? `${list.length} garden${list.length === 1 ? '' : 's'} · stored locally, never uploaded`
+        : 'Saved on this device · stored locally, never uploaded';
+
+    for (const save of list) {
+      const card = document.createElement('article');
+      card.className = 'gallery-card';
+      card.dataset.gardenName = save.name;
+
+      const thumb = document.createElement('div');
+      thumb.className = 'gallery-thumb';
+      if (save.thumbnail && SAFE_THUMB.test(save.thumbnail)) {
+        const img = document.createElement('img');
+        img.alt = `${save.name} thumbnail`;
+        img.src = save.thumbnail;
+        thumb.appendChild(img);
+      } else {
+        const ph = document.createElement('div');
+        ph.className = 'thumb-placeholder';
+        ph.textContent = '禅';
+        thumb.appendChild(ph);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'gallery-body';
+
+      if (renamingName === save.name) {
+        const form = document.createElement('div');
+        form.className = 'rename-form';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'rename-input';
+        input.maxLength = 48;
+        input.value = save.name;
+        input.setAttribute('aria-label', 'New garden name');
+        const row = document.createElement('div');
+        row.className = 'rename-row';
+        const ok = makeButton('Save name', 'primary');
+        const cancel = makeButton('Cancel');
+        const commit = (): void => {
+          const res = saves.rename(save.name, input.value);
+          if (!res.ok || !res.save) {
+            showToast(res.error ?? 'Rename failed', true);
+            input.focus();
+            return;
+          }
+          if (hasSavedCurrent && currentGardenName === save.name) {
+            currentGardenName = res.save.name;
+            refreshGardenNameUI();
+          }
+          renamingName = null;
+          renderGallery();
+          showToast(`Renamed to “${res.save.name}”`);
+        };
+        ok.addEventListener('click', commit);
+        cancel.addEventListener('click', () => {
+          renamingName = null;
+          renderGallery();
+        });
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            commit();
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            renamingName = null;
+            renderGallery();
+          }
+        });
+        row.append(ok, cancel);
+        const date = document.createElement('p');
+        date.className = 'gallery-date';
+        date.textContent = formatSavedAt(save.savedAt);
+        form.append(input, row);
+        body.append(form, date);
+        window.setTimeout(() => {
+          input.focus();
+          input.select();
+        }, 0);
+      } else {
+        const titleRow = document.createElement('div');
+        titleRow.className = 'gallery-title-row';
+        const titleWrap = document.createElement('div');
+        const h3 = document.createElement('h3');
+        h3.className = 'gallery-name';
+        h3.textContent = save.name;
+        const date = document.createElement('p');
+        date.className = 'gallery-date';
+        date.textContent = formatSavedAt(save.savedAt);
+        titleWrap.append(h3, date);
+        titleRow.appendChild(titleWrap);
+        if (hasSavedCurrent && save.name === currentGardenName) {
+          const badge = document.createElement('span');
+          badge.className = 'gallery-badge';
+          badge.textContent = 'Current';
+          titleRow.appendChild(badge);
+        }
+        body.appendChild(titleRow);
+
+        const actions = document.createElement('div');
+        actions.className = 'gallery-actions';
+        const loadBtn = makeButton('Load', 'load-btn');
+        loadBtn.dataset.action = 'load';
+        loadBtn.addEventListener('click', () => {
+          try {
+            const loaded = saves.load(save.name);
+            if (!loaded) throw new Error('Garden not found');
+            applySaveToScene(loaded);
+            currentGardenName = loaded.name;
+            hasSavedCurrent = true;
+            saveNameInput.value = '';
+            refreshGardenNameUI();
+            setSaveStatus('Loaded');
+            closeGallery();
+            showToast(`Loaded “${loaded.name}”`);
+          } catch (err) {
+            showToast(err instanceof Error ? `Could not load: ${err.message}` : 'Could not load garden', true);
+          }
+        });
+        const renameBtn = makeButton('Rename');
+        renameBtn.dataset.action = 'rename';
+        renameBtn.addEventListener('click', () => {
+          renamingName = save.name;
+          renderGallery();
+        });
+        const dupBtn = makeButton('Duplicate');
+        dupBtn.dataset.action = 'duplicate';
+        dupBtn.addEventListener('click', () => {
+          try {
+            const copy = saves.duplicate(save.name);
+            if (!copy) return;
+            renderGallery();
+            showToast(`Duplicated as “${copy.name}”`);
+          } catch (err) {
+            showToast(err instanceof Error ? `Could not duplicate: ${err.message}` : 'Could not duplicate garden', true);
+          }
+        });
+        const expBtn = makeButton('Export');
+        expBtn.dataset.action = 'export';
+        expBtn.addEventListener('click', () => {
+          const json = saves.exportJSON(save.name);
+          if (!json) return;
+          downloadText(`${safeFileName(save.name)}.zen-garden.json`, json);
+          showToast(`Exported “${save.name}”`);
+        });
+        const delBtn = makeButton('Delete', 'danger');
+        delBtn.dataset.action = 'delete';
+        delBtn.addEventListener('click', () => {
+          try {
+            if (!saves.remove(save.name)) return;
+            if (renamingName === save.name) renamingName = null;
+            if (hasSavedCurrent && currentGardenName === save.name) {
+              hasSavedCurrent = false;
+              setSaveStatus('');
+            }
+            renderGallery();
+            refreshGardenNameUI();
+            showToast(`Deleted “${save.name}”`);
+          } catch (err) {
+            showToast(err instanceof Error ? `Could not delete: ${err.message}` : 'Could not delete garden', true);
+          }
+        });
+        actions.append(loadBtn, renameBtn, dupBtn, expBtn, delBtn);
+        body.appendChild(actions);
+      }
+
+      card.append(thumb, body);
+      galleryGrid.appendChild(card);
+    }
+  }
+
+  function openGallery(): void {
+    renamingName = null;
+    renderGallery();
+    galleryOverlay.hidden = false;
+  }
+
+  function closeGallery(): void {
+    galleryOverlay.hidden = true;
+    renamingName = null;
+  }
+
+  galleryBtn.addEventListener('click', openGallery);
+  galleryCloseBtn.addEventListener('click', closeGallery);
+  galleryOverlay.addEventListener('pointerdown', (ev) => {
+    if (ev.target === galleryOverlay) closeGallery();
+  });
+
+  /** Captures the current garden into the autosave draft slot (no gallery entry). */
+  function autosaveNow(announce = false): void {
+    try {
+      const draft = captureGarden(currentGardenName, false);
+      autosave.write(draft);
+      const t = new Date(draft.savedAt);
+      setSaveStatus(`Autosaved ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`);
+      if (announce) showToast('Draft autosaved');
+    } catch (err) {
+      console.warn('[zen] Autosave failed:', err);
+    }
+  }
+
+  window.setInterval(() => autosaveNow(false), 30000);
+  window.addEventListener('pagehide', () => autosaveNow(false));
+  window.addEventListener('beforeunload', () => autosaveNow(false));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') autosaveNow(false);
+  });
+
+  refreshGardenNameUI();
+
+  // Restore the last autosaved draft on startup (if any). Explicit garden loads stay in the Gallery.
+  const startupDraft = autosave.read();
+  if (startupDraft) {
+    try {
+      applySaveToScene(startupDraft);
+      currentGardenName = normalizeGardenName(startupDraft.name);
+      hasSavedCurrent = !!saves.load(currentGardenName);
+      refreshGardenNameUI();
+      setSaveStatus('Draft restored');
+    } catch (err) {
+      console.warn('[zen] Could not restore autosaved draft:', err);
+      autosave.clear();
+    }
+  }
+
   const debug: ZenDebug = {
     ready: false,
     renderer: info.label,
@@ -1430,6 +1962,12 @@ async function boot(): Promise<void> {
           footprint: def.footprint,
         };
       }),
+    getCurrentName: () => currentGardenName,
+    getLighting: () => currentLighting,
+    setLighting: (preset: LightingPreset) => applyLightingPreset(preset),
+    captureSave: (name = currentGardenName, withThumbnail = true) => captureGarden(name, withThumbnail),
+    applySave: (save: GardenSave) => applySaveToScene(save),
+    autosaveNow: (announce = false) => autosaveNow(announce),
   };
   window.__zen = debug;
 
