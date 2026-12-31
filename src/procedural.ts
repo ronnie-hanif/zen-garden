@@ -520,39 +520,69 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       const n2 = tileFbm(u, v, 10, 4, seed + 77);
       const n3 = tileFbm(u, v, 32, 3, seed + 131);
       const pore = hash2(x, y, seed + 3);
-      // Base grey blended towards darker slate in crevices.
-      const dark = clamp01((n2 - 0.42) * 1.8 + (n1 - 0.5) * 0.8);
-      let r = lerp(138, 111, dark);
-      let g = lerp(141, 114, dark);
-      let b = lerp(144, 118, dark);
-      const speck = (n3 - 0.5) * 34 + (pore - 0.5) * 16;
+      const mineral = hash2(x, y, seed + 23);
+      // Ridged contour network: two scales of narrow fracture/vein lines that darken the
+      // albedo and cut shallow grooves into the height field (so the normal map catches them).
+      const veinA = Math.pow(clamp01(1 - Math.abs(tileFbm(u, v, 5, 4, seed + 17) * 2 - 1) * 2.6), 6);
+      const veinB = Math.pow(clamp01(1 - Math.abs(tileFbm(u, v, 11, 3, seed + 43) * 2 - 1) * 2.8), 8);
+      const crack = clamp01(veinA * 0.9 + veinB * 0.55 + smoothstep(0.72, 0.9, n2) * 0.14);
+      // Base stone grey with darker slate crevices (ART SPEC #8a8d90 base, #6f7276 dark,
+      // #7d8b6a mossy tint); cracks push into charcoal crevices like Frame 1's boulder.
+      const dark = clamp01((n2 - 0.42) * 1.65 + (n1 - 0.5) * 0.7 + crack * 0.62);
+      let r = lerp(138, 101, dark);
+      let g = lerp(141, 105, dark);
+      let b = lerp(144, 110, dark);
+      // Per-channel mineral flecks (quartz / feldspar / iron) + fine tonal grain.
+      let speck = (n3 - 0.5) * 30 + (pore - 0.5) * 14;
+      if (mineral < 0.032) {
+        speck += 26;
+        r *= 0.985;
+        g *= 1.02;
+        b *= 1.06;
+      } else if (mineral > 0.966) {
+        speck -= 22;
+        r *= 0.93;
+        g *= 0.9;
+        b *= 0.86;
+      } else if (mineral > 0.928) {
+        speck += 10;
+        r *= 1.06;
+        g *= 0.99;
+        b *= 0.88;
+      }
       r += speck;
-      g += speck;
-      b += speck;
+      g += speck * 0.97;
+      b += speck * 0.92;
+      // Sparse pale sage lichen crusts in the crevices.
+      const lichen = smoothstep(0.84, 0.93, hash2(x, y, seed + 61)) * smoothstep(0.35, 0.7, n1) * 0.55;
+      r = lerp(r, 156, lichen);
+      g = lerp(g, 164, lichen);
+      b = lerp(b, 134, lichen);
       // Mossy mineral tint pooled in low-frequency patches.
-      const moss = clamp01((n1 - 0.52) * 3.2) * mossy;
+      const moss = clamp01((n1 - 0.53) * 3.4) * mossy;
       r = lerp(r, 125, moss);
       g = lerp(g, 139, moss);
       b = lerp(b, 106, moss);
-      if (pore < 0.025) {
-        r *= 0.7;
-        g *= 0.7;
-        b *= 0.7;
+      if (pore < 0.03) {
+        const k = 0.62;
+        r *= k;
+        g *= k;
+        b *= k;
       }
       const p = i * 4;
       imgA.data[p] = Math.max(0, Math.min(255, r));
       imgA.data[p + 1] = Math.max(0, Math.min(255, g));
       imgA.data[p + 2] = Math.max(0, Math.min(255, b));
       imgA.data[p + 3] = 255;
-      heights[i] = n1 * 0.5 + n2 * 0.65 + n3 * 0.35 + (pore - 0.5) * 0.18;
+      heights[i] = n1 * 0.38 + n2 * 0.62 + n3 * 0.44 + (pore - 0.5) * 0.24 - crack * 0.62 + lichen * 0.08;
     }
   }
   const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 3.2;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 3.2;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 4.4;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 4.4;
       let nx = -dx;
       let ny = dy;
       let nz = 1;
@@ -567,7 +597,7 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       imgN.data[p + 3] = 255;
       const u = x / W;
       const v = y / H;
-      const rv = clamp01(0.72 + (tileFbm(u, v, 8, 3, seed + 211) - 0.5) * 0.42 + (hash2(x, y, seed + 9) - 0.5) * 0.1);
+      const rv = clamp01(0.68 + (tileFbm(u, v, 8, 3, seed + 211) - 0.5) * 0.5 + (hash2(x, y, seed + 9) - 0.5) * 0.14);
       imgR.data[p] = Math.round(rv * 255);
       imgR.data[p + 1] = Math.round(rv * 255);
       imgR.data[p + 2] = Math.round(rv * 255);

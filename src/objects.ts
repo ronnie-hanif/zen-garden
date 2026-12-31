@@ -49,6 +49,8 @@ interface Materials {
   stoneRoof: THREE.MeshStandardMaterial;
   stoneBasin: THREE.MeshStandardMaterial;
   moss: THREE.MeshStandardMaterial;
+  /** Dense 3D moss clumps creeping over rock tops (separate from flat moss patches). */
+  rockMoss: THREE.MeshStandardMaterial;
   foliage: THREE.MeshStandardMaterial;
   needle: THREE.MeshStandardMaterial;
   trunk: THREE.MeshStandardMaterial;
@@ -73,7 +75,7 @@ function stoneMaterial(seed: number, mossy: number, side: THREE.Side = THREE.Fro
   return new THREE.MeshStandardMaterial({
     map: tex.map,
     normalMap: tex.normalMap,
-    normalScale: new THREE.Vector2(1.5, 1.5),
+    normalScale: new THREE.Vector2(1.9, 1.9),
     roughnessMap: tex.roughnessMap,
     roughness: 1,
     metalness: 0,
@@ -156,6 +158,15 @@ function getMaterials(): Materials {
       alphaMap: mossAlpha,
       alphaTest: 0.38,
       side: THREE.DoubleSide,
+    }),
+    rockMoss: new THREE.MeshStandardMaterial({
+      map: mossTex.map,
+      normalMap: mossTex.normalMap,
+      normalScale: new THREE.Vector2(2.2, 2.2),
+      roughnessMap: mossTex.roughnessMap,
+      roughness: 0.96,
+      metalness: 0,
+      color: '#f1eee3',
     }),
     foliage: new THREE.MeshStandardMaterial({
       map: mossTex.map,
@@ -251,7 +262,7 @@ function getMaterials(): Materials {
     const m = base.clone();
     m.color.set(color);
     m.roughness = roughness;
-    m.normalScale.set(normalStrength, normalStrength);
+    m.normalScale.set(normalStrength * 1.25, normalStrength * 1.25);
     m.vertexColors = true;
     mats.rocks[key] = m;
   }
@@ -550,22 +561,23 @@ function buildRockGeometry(
     let r = lerpNum(tintWarm[0], tintCool[0], tintMix);
     let g = lerpNum(tintWarm[1], tintCool[1], tintMix);
     let b = lerpNum(tintWarm[2], tintCool[2], tintMix);
-    // Grounded ambient occlusion: darker underside, lifted sun-facing tops.
-    const ao = 0.72 + 0.28 * smoothstep(0, 0.55, hn) + 0.05 * smoothstep(0.2, 0.9, ny);
+    // Grounded ambient occlusion: darker underside/crevices, lifted sun-facing tops.
+    const ao = 0.58 + 0.42 * smoothstep(0, 0.55, hn) + 0.08 * smoothstep(0.2, 0.9, ny);
     r *= ao;
     g *= ao;
     b *= ao;
     // Sparse pale mineral flecks.
-    const fleck = smoothstep(0.62, 0.86, n3) * 0.1;
+    const fleck = smoothstep(0.6, 0.86, n3) * 0.14;
     r += fleck * 1.05;
     g += fleck;
     b += fleck * 0.95;
 
-    // Patchy moss lives on upward surfaces; favours noise patches and crevices.
-    const topness = smoothstep(0.02, 0.62, ny * 0.78 + hn * 0.32);
-    const patch = smoothstep(0.5 - mossAmount * 0.1, 0.68 - mossAmount * 0.04, n1 * 0.62 + n2 * 0.38);
-    const fineTufts = smoothstep(0.74, 0.88, n3) * topness * mossAmount * 0.3;
-    const moss = clamp(topness * patch * (0.5 + mossAmount * 1.05) + fineTufts, 0, 0.94);
+    // Patchy moss tint lives only on distinct upward patches; the actual volume/moss
+    // texture comes from the 3D clump InstancedMesh added in createRock().
+    const topness = smoothstep(0.12, 0.68, ny * 0.78 + hn * 0.32);
+    const patch = smoothstep(0.56 - mossAmount * 0.1, 0.74 - mossAmount * 0.05, n1 * 0.6 + n2 * 0.4);
+    const fineTufts = smoothstep(0.76, 0.9, n3) * topness * mossAmount * 0.22;
+    const moss = clamp(topness * patch * (0.32 + mossAmount * 0.82) + fineTufts, 0, 0.82);
     const mTone = smoothstep(0.3, 0.7, n2 * 0.45 + n3 * 0.55);
     const mr = lerpNum(0.48, 0.78, mTone);
     const mg = lerpNum(0.9, 1.16, mTone);
@@ -616,6 +628,94 @@ const SHAPE_ICON: Record<RockShape, string> = {
   jagged: '<path d="M3 18l2.5-8 4 2 3-6 3.5 5 2.5-2 2.5 9z"/><path d="M9.5 12l1.5 3 2.5-2.5"/>',
 };
 
+/**
+ * 3D moss clumps creeping over a rock's upper faces: small smooth, irregular cushion
+ * blobs seated on vertices whose vertex-colour mask is mossy, aligned to the rock normal.
+ * Procedural only; sizes scale with the rock (clumps ~1-6 cm across, ~4-18 mm proud).
+ */
+function buildRockMossCreep(
+  rockGeo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  size: number,
+  look: RockLook,
+  key: string,
+): THREE.InstancedMesh | null {
+  const pos = rockGeo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  const nor = rockGeo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  const col = rockGeo.getAttribute('color') as THREE.BufferAttribute | undefined;
+  if (!pos || !nor || !col) return null;
+  const rng = mulberry32(Math.round(look.seed * 137 + size * 911));
+  const candidates: { x: number; y: number; z: number; nx: number; ny: number; nz: number; green: number }[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const ny = nor.getY(i);
+    if (ny < 0.22) continue;
+    const r = col.getX(i);
+    const g = col.getY(i);
+    const b = col.getZ(i);
+    const green = g - (r + b) * 0.5;
+    if (green < 0.1) continue;
+    candidates.push({ x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i), nx: nor.getX(i), ny, nz: nor.getZ(i), green });
+  }
+  if (candidates.length < 4) return null;
+  candidates.sort((a, b) => b.green - a.green);
+  const pool = candidates.slice(0, Math.max(4, Math.floor(candidates.length * 0.55)));
+  // Dense, overlapping flat cushions cluster into continuous fuzzy moss mats on the
+  // greenest upper patches rather than isolated round blobs.
+  const target = Math.min(88, Math.max(14, Math.round(18 + look.moss * 72)));
+  const minSpacing = size * 0.018;
+  const chosen: typeof candidates = [];
+  for (let attempts = 0; attempts < 900 && chosen.length < target; attempts++) {
+    const c = pool[Math.floor(rng() * pool.length)];
+    if (chosen.some((o) => Math.hypot(o.x - c.x, o.y - c.y, o.z - c.z) < minSpacing)) continue;
+    chosen.push(c);
+  }
+  if (!chosen.length) return null;
+
+  // Soft irregular cushion: smooth indexed UV sphere with gentle radial noise.
+  const geo = new THREE.SphereGeometry(1, 13, 9);
+  const p = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const n = 1 + 0.2 * Math.sin(x * 4.1 + y * 3.3 + z * 2.7 + look.seed) + 0.1 * Math.sin(x * 8.3 - z * 7.1 + look.seed * 1.7);
+    p.setXYZ(i, x * n, y * n, z * n);
+  }
+  p.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+
+  const mesh = new THREE.InstancedMesh(geo, mat, chosen.length);
+  mesh.name = `rock-moss-${key}`;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  const up = new THREE.Vector3(0, 1, 0);
+  const qAlign = new THREE.Quaternion();
+  const qSpin = new THREE.Quaternion();
+  const normal = new THREE.Vector3();
+  const tint = new THREE.Color();
+  for (let i = 0; i < chosen.length; i++) {
+    const c = chosen[i];
+    normal.set(c.nx, c.ny, c.nz).normalize();
+    // ~1.2-2.8 cm radius cushions on the 0.55 m boulder, thin enough to creep over the surface.
+    const rT = size * (0.022 + rng() * 0.03);
+    const thick = rT * (0.22 + rng() * 0.18);
+    dummy.position.set(c.x + normal.x * rT * 0.04, c.y + normal.y * rT * 0.04, c.z + normal.z * rT * 0.04);
+    qAlign.setFromUnitVectors(up, normal);
+    qSpin.setFromAxisAngle(up, rng() * TAU);
+    dummy.quaternion.copy(qAlign).multiply(qSpin);
+    dummy.scale.set(rT * (0.82 + rng() * 0.36), thick, rT * (0.82 + rng() * 0.36));
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    tint.setRGB(0.86 + 0.12 * rng(), 0.89 + 0.12 * rng(), 0.8 + 0.1 * rng());
+    mesh.setColorAt(i, tint);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  return mesh;
+}
+
 function createRock(shape: RockShape, size: keyof typeof ROCK_SIZES): THREE.Group {
   const mats = getMaterials();
   const spec = ROCK_SIZES[size];
@@ -628,6 +728,8 @@ function createRock(shape: RockShape, size: keyof typeof ROCK_SIZES): THREE.Grou
   const mat = mats.rocks[key];
   const main = mesh(buildRockGeometry(shape, spec.size, look.seed, look.moss, look.warm, look.cool), mat, 'rock-body');
   inner.add(main);
+  const mossCreep = buildRockMossCreep(main.geometry, mats.rockMoss, spec.size, look, key);
+  if (mossCreep) inner.add(mossCreep);
 
   // A small companion pebble dresses medium/large rocks without exceeding the footprint.
   if (size !== 'small') {
