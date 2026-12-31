@@ -90,7 +90,44 @@ _In progress — final summary will be written after Phase 6._
 
 ## Phase 3 — Build Mode + full object library
 
-_Pending._
+**Delivered**
+- `src/objects.ts` (~1,000 lines): 17 procedural objects, each a `() => THREE.Group` factory registered in `OBJECT_LIBRARY` with `{ id, label, create, defaultScale, minScale, maxScale }` plus `category`, `sizeLabel`, `footprint`, `depression`, inline SVG `icon`. Also exports `PlacedObject`, `getObjectDef`, `objectRadius`, `overlapAllowed`, `setLanternGlow`, `measureGroupBounds`.
+  - Rocks 3 shapes × 3 sizes = 9: Round (smooth river boulder, merged icosphere detail 4, noise-deformed), Flat (wide slab), Jagged (faceted low-poly, flat normals). Each has a small companion pebble on medium/large. Whole composition normalized by exact vertex bounds to longest dimension 0.18 / 0.32 / 0.55 m.
+  - Stone lantern: two stepped hexagonal plinth stones, pedestal, collar, platform, light chamber with corner posts and four emissive warm paper windows, six-sided lathe roof with upturned eaves, lotus-bud finial. 0.55 m tall, roof 0.41 m across.
+  - Pine bonsai: Catmull-Rom tapered trunk + 5 branches, 7 noise-deformed foliage pads, 168 instanced cone needle tips. Exact vertex-bounds normalization (needles included) → 0.70 m tall, footprint 0.33 m.
+  - Moss patches: Moss Patch (single irregular cushion + 2 satellite tufts) and Moss Twin (4 overlapping cushions, clover outline). Each 0.40 × 0.40 m, 12–14 mm high.
+  - Bamboo fence: 2 capped posts, 11 vertical canes, 2 horizontal rails, 4 cord lashings + 6 ties. 1.0 m span × 0.35 m top.
+  - Stone water basin: lathe body (double-sided for the bowl interior), foot, transparent clearcoat water disc `#7fa8b8`, dark depth disc (no env-map dependency). 0.45 m diameter × 0.28 m tall.
+  - Arched bridge: 15 tilted deck planks, 2 curved stringers (10 segments each), 2 low curbs/rails, 4 stone footings. 0.90 m long, arch/rail peak 0.22 m above the sand, ends tuck 23 mm into the sand.
+  - Stepping stones: 3 irregular flat slabs (even-harmonic outlines, domed top, closed bottom), each 0.28 m diameter and 0.04 m thick, arranged as a gentle path.
+  - Shared procedural PBR materials: 3 stone variants (map/normal/roughness from `createStoneTextures`), moss/foliage, needle, trunk, 3 wood variants, bamboo (new `createBambooTextures` in `procedural.ts`: fibres + 3 node rings + normal/roughness), cord, physical water, emissive lantern paper. All textures canvas/procedural; zero network assets.
+- Build Mode wiring in `src/main.ts`:
+  - Mode toggle (Rake Mode / Build Mode buttons, plus `R` / `B` keys). Rake: left = rake, right-drag = orbit, middle = pan. Build: left-drag empty sand = orbit, right/middle = pan, wheel = zoom unless over the selected object.
+  - Library panel grouped Rocks / Stone & Water / Trees & Moss / Fence, 2-column scrollable cards. Click card → arm placement (card highlighted + hint); pointer move shows a footprint cursor ring (cream = valid, terracotta = blocked); click sand places at 0.01 m snap, stamps a basin depression sized by the object's footprint and strength, selects the new object, and disarms. Esc or clicking the armed card disarms.
+  - Selection ring + Object inspector: Rotate slider 0–360°, Scale slider clamped to the def's min/max (reverts with toast if the larger footprint would collide or leave the tray), Delete Object, Deselect.
+  - Drag to move: capture-phase pointerdown claims the gesture before OrbitControls (no camera drift). Object follows snapped ray hits inside the tray at 0.01 m increments; invalid candidates (edge or forbidden overlap) leave the object at its last valid spot and turn the ring terracotta. Release stamps a fresh depression via `pressSand()` (one undo group) and refreshes shadows. Pointer cancel reverts to start.
+  - Wheel over the selected object rotates in 7.5° steps (snapped, prevented from zooming via capture-phase wheel handler). Rotation slider allows any 1° value. Delete/Backspace removes selected object; Delete button removes selected; Escape cancels arming/deselects.
+  - Tray bounds: `|x| + footprint·scale ≤ 1.48 m`, `|z| + footprint·scale ≤ 0.98 m` (circular footprint at scale 1; conservative for rotated bridge/fence). Overlap: blocked when footprint circles intersect by more than 8 mm, except moss↔rock pairs, which are always allowed. Moss-on-moss and moss-on-other are blocked.
+  - Keyboard 1–6 from Build Mode switches back to Rake Mode with that tool. Shadows refresh only when objects/lighting change (static shadow map otherwise).
+- Build panel fits inside the right panel's scroll area; in Build Mode the rake Tools panel is hidden and the library takes the right column with Camera above it.
+
+**Decisions**
+- **D013 — Click card, then click sand.** Arming a library card, showing a validity footprint ring, then placing on the sand gives a crisp, reversible placement step and makes the moss-under-rock rule easy to use (the placement ray targets the sand plane even when clicking over a rock). The new object is selected automatically so it can immediately be dragged, rotated, scaled or deleted.
+- **D014 — Circular footprints + 0.01 m positional snap, 7.5° wheel rotation snap.** Conservative footprints keep rotated bridges/fences inside the tray and make the overlap rule cheap and testable. Rotation is snapped to 7.5° via wheel (1° via slider).
+- **D015 — Rocks normalized after adding pebbles.** Initial audit showed pebbles pushing large flat rock to 0.579 m. Fixed by wrapping main + pebble in an inner group and normalizing via true vertex bounds to exactly 0.18 / 0.32 / 0.55 m. Rocks are first embedded 2.2% below y=0.
+- **D016 — True vertex bounds for audit.** `Box3.setFromObject` overestimates rotated thin boxes (reported bridge height 0.252 m vs real 0.22 m peak). Added `measureGroupBounds()` (transforms every vertex, including instanced needles) used by both normalization and `__zen.auditLibrary()`. Audit measures `top` (peak above base) for embedded objects like the bridge/fence/pine and `longest` for rocks.
+- **D017 — Exact hard dimensions enforced in code and selftest.** Lantern trim, moss extents, stepping-stone thickness, fence caps/lashings and bridge spans/peaks were adjusted until audit matched: lantern 0.55 m, basin Ø0.45 × 0.28 m, bridge 0.901 m × peak 0.220 m, stones 0.040 m thick, pine 0.700 m, moss 0.400 × 0.400 m ≤ 0.014 m high, fence 0.999 m × 0.350 m, rocks exact to 3.5 mm.
+- **D018 — Smooth boulders need merged indices.** `IcosahedronGeometry` is non-indexed, so computing normals after deformation gave flat facets and `toNonIndexed()` logged a warning. Round/flat rocks now run `mergeVertices()` before deformation/normal recompute; jagged rocks stay faceted with no warning.
+- **D019 — Capture-phase pointer/wheel arbitration.** Rake/placement/drag gestures call `stopImmediatePropagation()` in capture phase so OrbitControls never starts an orbit or zoom for those interactions; empty-sand left-drag in Build Mode falls through to OrbitControls. Selftest confirms wheel rotation over the selected object changes rotation by 7.5° with camera delta 0.00000 m.
+
+**Gate**
+- `npm run build` — PASS.
+- `npm run selftest` — PASS, 58/58 checks. New: WebGPU renders 6 library objects (PBR stone, physical water, instanced needles, double-sided lathe) with zero console errors; library 17 cards; dimension audit all pass; UI placement with depression; drag move + fresh depression; wheel rotation without zoom; rotation/scale sliders; tray-edge rejection; rock-on-rock rejection with UI toast; moss-under-rock allowed; moss-on-moss rejected; Delete button, Delete key, Escape disarm, mode toggle back to Rake.
+- Visual check (Playwright, forced WebGL, 1440×900, curated 8-object garden): rocks, lantern, basin, bridge, pine, moss and their shadows render correctly; UI panels occupy left/right margins only. Initial visual pass exposed only cosmetic tuning items (pine foliage brightness, lantern roof tone) deferred to Phase 5.
+
+**Notes / follow-ups**
+- Headless software WebGL reads ≈22–30 FPS with 8 objects at 1440×900 (was 44 FPS during rake on empty tray). Real-GPU vs software measurement and the perf pass are scheduled for Phase 6; reduce shadow map/DPR or sand update cost if needed.
+- Pine foliage pads and needles need colour/silhouette polish in Phase 5 realism loops.
 
 ## Phase 4 — Save system + gallery + export/import
 

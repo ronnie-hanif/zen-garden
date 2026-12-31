@@ -3,6 +3,17 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { WebGPURenderer } from 'three/webgpu';
 import './style.css';
 import { applyLighting } from './lighting';
+import {
+  OBJECT_CATEGORY_LABELS,
+  OBJECT_LIBRARY,
+  getObjectDef,
+  measureGroupBounds,
+  objectRadius,
+  overlapAllowed,
+  setLanternGlow,
+  type ObjectCategory,
+  type PlacedObject,
+} from './objects';
 import { createGroundTexture, createSandTextures } from './procedural';
 import {
   SAND_BASE_Y,
@@ -50,6 +61,17 @@ interface ZenDebug {
   worldToScreen: (x: number, y: number, z: number) => { x: number; y: number };
   pressSand: (x: number, z: number, footprint: number, strength?: number) => void;
   getBrushInfo: () => Record<string, number | string | undefined>;
+  getMode: () => 'rake' | 'build';
+  setMode: (next: 'rake' | 'build') => void;
+  getObjects: () => PlacedObject[];
+  getSelectedId: () => string | null;
+  getArmedType: () => string | null;
+  placeObject: (type: string, x: number, z: number, rotationY?: number, scale?: number) => PlacedObject | null;
+  removeObject: (id: string) => boolean;
+  selectObject: (id: string | null) => void;
+  armObject: (type: string | null) => void;
+  canPlaceAt: (type: string, x: number, z: number, scale?: number, ignoreId?: string | null) => boolean;
+  auditLibrary: () => Array<{ id: string; label: string; w: number; h: number; d: number; top: number; minY: number; longest: number; footprint: number }>;
 }
 
 declare global {
@@ -194,6 +216,10 @@ async function boot(): Promise<void> {
   const canvas = renderer.domElement as HTMLCanvasElement;
 
   configureRenderer(renderer);
+  const shadowState = shadowControls(renderer);
+  const requestShadowUpdate = (): void => {
+    shadowState.needsUpdate = true;
+  };
   const rendererBadge = $('renderer-indicator');
   rendererBadge.textContent = info.label;
   rendererBadge.classList.add(info.kind === 'webgpu' ? 'webgpu' : 'webgl');
@@ -204,6 +230,7 @@ async function boot(): Promise<void> {
 
   const scene = new THREE.Scene();
   applyLighting(scene, 'noon');
+  setLanternGlow(0.35);
   renderer.toneMappingExposure = Number(scene.userData.exposure ?? 1);
 
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.03, 80);
@@ -400,6 +427,7 @@ async function boot(): Promise<void> {
   const availableTools: ToolDef[] = TOOLS;
   const brushSettings: BrushSettings = { ...DEFAULT_BRUSH_SETTINGS };
   let activeTool: ToolId = 'rake';
+  let mode: 'rake' | 'build' = 'rake';
 
   const tineSpacingInput = $<HTMLInputElement>('tine-spacing');
   const tineSpacingValue = $('tine-spacing-value');
@@ -551,13 +579,15 @@ async function boot(): Promise<void> {
     brushRing.position.set(hit.x, sandField.getHeight(hit.x, hit.z) + 0.012, hit.z);
   };
 
-  const onPointerDown = (ev: PointerEvent): void => {
+  const onRakePointerDown = (ev: PointerEvent): void => {
     if (ev.button !== 0 || activeStroke) return;
     const hit = pointerToSand(ev);
     if (!hit || !hit.inside) return;
     const def = TOOLS.find((t) => t.id === activeTool);
     if (!def) return;
     ev.preventDefault();
+    // Capture-phase stop: OrbitControls must never see a pointerdown that belongs to raking.
+    ev.stopImmediatePropagation();
     // A single click stamps; a drag keeps stamping along the stroke inside one undo group.
     if (def.singleStamp) {
       sandField.beginStroke();
@@ -579,7 +609,8 @@ async function boot(): Promise<void> {
     brushRing.visible = false;
   };
 
-  const onPointerMove = (ev: PointerEvent): void => {
+  const onRakePointerMove = (ev: PointerEvent): void => {
+    if (mode !== 'rake') return;
     if (!activeStroke || activeStroke.pointerId !== ev.pointerId) {
       updateHoverRing(ev);
       return;
@@ -604,7 +635,7 @@ async function boot(): Promise<void> {
     }
   };
 
-  const finishStroke = (ev: PointerEvent, finalStamp: boolean): void => {
+  const finishRakeStroke = (ev: PointerEvent, finalStamp: boolean): void => {
     if (!activeStroke || activeStroke.pointerId !== ev.pointerId) return;
     const stroke = activeStroke;
     if (finalStamp) {
@@ -622,13 +653,567 @@ async function boot(): Promise<void> {
     if (canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
   };
 
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerup', (ev) => finishStroke(ev, true));
-  canvas.addEventListener('pointercancel', (ev) => finishStroke(ev, false));
+  // ── Build Mode: library, placement, drag, rotate, scale, delete ────────
+  const buildSection = $('build-section');
+  const buildHintEl = $('build-hint');
+  const libraryEl = $('object-library');
+  const inspectorEl = $('object-inspector');
+  const inspectorNameEl = $('object-inspector-name');
+  const objRotationInput = $<HTMLInputElement>('obj-rotation');
+  const objScaleInput = $<HTMLInputElement>('obj-scale');
+  const objRotationValue = $('obj-rotation-value');
+  const objScaleValue = $('obj-scale-value');
+  const objDeleteBtn = $<HTMLButtonElement>('obj-delete');
+  const objDeselectBtn = $<HTMLButtonElement>('obj-deselect');
+  const modeRakeBtn = $<HTMLButtonElement>('mode-rake');
+  const modeBuildBtn = $<HTMLButtonElement>('mode-build');
+  const leftPanel = $('left-panel');
+
+  const objectRoot = new THREE.Group();
+  objectRoot.name = 'placed-objects';
+  scene.add(objectRoot);
+
+  const placedObjects: PlacedObject[] = [];
+  const objectGroups = new Map<string, THREE.Group>();
+  const libCards = new Map<string, HTMLButtonElement>();
+  let objectSeq = 1;
+  let selectedId: string | null = null;
+  let armedType: string | null = null;
+
+  const RING_OK = '#f6ecd2';
+  const RING_BAD = '#e27a62';
+  const ringGeo = new THREE.RingGeometry(0.92, 1.0, 72);
+  const selectionRing = new THREE.Mesh(
+    ringGeo,
+    new THREE.MeshBasicMaterial({ color: RING_OK, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
+  );
+  selectionRing.name = 'selection-ring';
+  selectionRing.rotation.x = -Math.PI / 2;
+  selectionRing.renderOrder = 18;
+  selectionRing.visible = false;
+  selectionRing.frustumCulled = false;
+  scene.add(selectionRing);
+
+  const buildRing = new THREE.Mesh(
+    ringGeo,
+    new THREE.MeshBasicMaterial({ color: RING_OK, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
+  );
+  buildRing.name = 'build-cursor-ring';
+  buildRing.rotation.x = -Math.PI / 2;
+  buildRing.renderOrder = 19;
+  buildRing.visible = false;
+  buildRing.frustumCulled = false;
+  scene.add(buildRing);
+
+  const TAU = Math.PI * 2;
+  const snapTo = (v: number, step = 0.01): number => Math.round(v / step) * step;
+  const wrapAngle = (a: number): number => ((a % TAU) + TAU) % TAU;
+
+  // Build library cards, grouped by category.
+  for (const cat of ['rocks', 'stone', 'plants', 'structures'] as ObjectCategory[]) {
+    const defs = OBJECT_LIBRARY.filter((d) => d.category === cat);
+    if (defs.length === 0) continue;
+    const groupEl = document.createElement('div');
+    groupEl.className = 'lib-group';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'lib-group-title';
+    titleEl.textContent = OBJECT_CATEGORY_LABELS[cat];
+    groupEl.appendChild(titleEl);
+    const gridEl = document.createElement('div');
+    gridEl.className = 'lib-grid';
+    for (const def of defs) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'lib-card';
+      card.dataset.objectId = def.id;
+      card.title = `${def.label} — ${def.sizeLabel}`;
+      card.innerHTML = `<span class="lib-swatch">${def.icon}</span><span class="lib-text"><span class="lib-name">${def.label}</span><span class="lib-size">${def.sizeLabel}</span></span>`;
+      card.addEventListener('click', () => armObject(armedType === def.id ? null : def.id));
+      gridEl.appendChild(card);
+      libCards.set(def.id, card);
+    }
+    groupEl.appendChild(gridEl);
+    libraryEl.appendChild(groupEl);
+  }
+
+  function makeObjectId(): string {
+    let id: string;
+    do {
+      id = `obj-${objectSeq++}`;
+    } while (objectGroups.has(id));
+    return id;
+  }
+
+  /** Tray bounds + object–object overlap rule: only moss-under-rock pairs may overlap. */
+  function canPlaceAt(type: string, x: number, z: number, scale = 1, ignoreId: string | null = null): boolean {
+    const def = getObjectDef(type);
+    if (!def) return false;
+    const r = def.footprint * scale;
+    const edge = 0.02;
+    if (Math.abs(x) + r > SAND_HALF_W - edge || Math.abs(z) + r > SAND_HALF_D - edge) return false;
+    for (const other of placedObjects) {
+      if (other.id === ignoreId) continue;
+      const or = objectRadius(other.type, other.scale);
+      const dx = other.x - x;
+      const dz = other.z - z;
+      if (Math.hypot(dx, dz) < r + or - 0.008 && !overlapAllowed(type, other.type)) return false;
+    }
+    return true;
+  }
+
+  function setArmedUI(): void {
+    libCards.forEach((card, id) => {
+      const on = id === armedType;
+      card.classList.toggle('active', on);
+      card.setAttribute('aria-pressed', String(on));
+    });
+    canvas.classList.toggle('armed', armedType !== null && mode === 'build');
+  }
+
+  function refreshBuildHint(): void {
+    if (mode !== 'build') return;
+    if (buildDrag) {
+      buildHintEl.textContent = 'Drag to move · release to set the object down';
+      return;
+    }
+    if (armedType) {
+      const def = getObjectDef(armedType);
+      buildHintEl.textContent = `Click the sand to place ${def?.label ?? 'the object'} · Esc to cancel`;
+      return;
+    }
+    if (selectedId) {
+      buildHintEl.textContent = 'Drag to move · Wheel over the object to rotate · Sliders adjust angle and scale';
+      return;
+    }
+    buildHintEl.textContent = 'Pick an object, then click the sand to place it. Left-drag empty space to orbit.';
+  }
+
+  function placeSelectionRing(obj: PlacedObject, x = obj.x, z = obj.z, color = RING_OK): void {
+    selectionRing.visible = mode === 'build';
+    selectionRing.scale.set(objectRadius(obj.type, obj.scale), objectRadius(obj.type, obj.scale), 1);
+    selectionRing.position.set(x, SAND_BASE_Y + 0.04, z);
+    (selectionRing.material as THREE.MeshBasicMaterial).color.set(color);
+  }
+
+  function syncInspector(): void {
+    const obj = selectedId ? placedObjects.find((o) => o.id === selectedId) : undefined;
+    const def = obj ? getObjectDef(obj.type) : undefined;
+    if (!obj || !def) {
+      inspectorEl.hidden = true;
+      return;
+    }
+    inspectorEl.hidden = false;
+    inspectorNameEl.textContent = def.label;
+    objRotationInput.min = '0';
+    objRotationInput.max = '360';
+    objScaleInput.min = String(def.minScale);
+    objScaleInput.max = String(def.maxScale);
+    let deg = Math.round((wrapAngle(obj.rotationY) * 180) / Math.PI) % 360;
+    if (deg < 0) deg += 360;
+    objRotationInput.value = String(deg);
+    objRotationValue.textContent = `${deg}°`;
+    objScaleInput.value = String(obj.scale);
+    objScaleValue.textContent = `${obj.scale.toFixed(2)}×`;
+    paintRange(objRotationInput);
+    paintRange(objScaleInput);
+  }
+
+  function updateSelectionRing(): void {
+    const obj = selectedId ? placedObjects.find((o) => o.id === selectedId) : undefined;
+    if (!obj || mode !== 'build' || !objectGroups.has(obj.id)) {
+      selectionRing.visible = false;
+      return;
+    }
+    placeSelectionRing(obj);
+  }
+
+  function selectObject(id: string | null): void {
+    if (id && !placedObjects.some((o) => o.id === id)) id = null;
+    selectedId = id;
+    if (id) {
+      armedType = null;
+      buildRing.visible = false;
+    }
+    setArmedUI();
+    syncInspector();
+    updateSelectionRing();
+    refreshBuildHint();
+  }
+
+  function armObject(type: string | null): void {
+    if (type && !getObjectDef(type)) return;
+    armedType = type;
+    if (type) selectedId = null;
+    buildRing.visible = false;
+    setArmedUI();
+    syncInspector();
+    updateSelectionRing();
+    refreshBuildHint();
+  }
+
+  function createPlacedGroup(data: PlacedObject): THREE.Group {
+    const def = getObjectDef(data.type);
+    if (!def) throw new Error(`Unknown object type ${data.type}`);
+    const group = def.create();
+    group.position.set(data.x, SAND_BASE_Y, data.z);
+    group.rotation.y = data.rotationY;
+    group.scale.setScalar(data.scale);
+    group.userData.objectId = data.id;
+    group.userData.objectType = data.type;
+    return group;
+  }
+
+  function addPlacedObject(data: PlacedObject, pressInto: boolean): void {
+    const group = createPlacedGroup(data);
+    objectRoot.add(group);
+    objectGroups.set(data.id, group);
+    placedObjects.push(data);
+    const def = getObjectDef(data.type);
+    if (pressInto && def && def.depression > 0) {
+      pressSand(data.x, data.z, def.footprint * data.scale, def.depression);
+    }
+    requestShadowUpdate();
+  }
+
+  function disposeGroup(group: THREE.Group): void {
+    const geos = new Set<THREE.BufferGeometry>();
+    group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) geos.add(mesh.geometry as THREE.BufferGeometry);
+    });
+    geos.forEach((g) => g.dispose());
+  }
+
+  /** Removes an object from state + scene (internal; callers decide whether to announce). */
+  function deleteObjectById(id: string): boolean {
+    const i = placedObjects.findIndex((o) => o.id === id);
+    if (i < 0) return false;
+    const group = objectGroups.get(id);
+    if (group) {
+      objectRoot.remove(group);
+      disposeGroup(group);
+      objectGroups.delete(id);
+    }
+    placedObjects.splice(i, 1);
+    if (selectedId === id) selectedId = null;
+    requestShadowUpdate();
+    syncInspector();
+    updateSelectionRing();
+    refreshBuildHint();
+    return true;
+  }
+
+  /** Programmatic / UI placement path. Returns the new plain-data object or null when blocked. */
+  function placeObjectAt(type: string, x: number, z: number, rotationY = 0, scale?: number): PlacedObject | null {
+    const def = getObjectDef(type);
+    if (!def) return null;
+    const sc = clamp(scale ?? def.defaultScale, def.minScale, def.maxScale);
+    const sx = snapTo(x);
+    const sz = snapTo(z);
+    if (!canPlaceAt(type, sx, sz, sc)) return null;
+    const data: PlacedObject = { id: makeObjectId(), type, x: sx, z: sz, rotationY: wrapAngle(rotationY), scale: sc };
+    addPlacedObject(data, true);
+    return data;
+  }
+
+  function tryPlaceArmed(x: number, z: number): boolean {
+    if (!armedType) return false;
+    const def = getObjectDef(armedType);
+    if (!def) return false;
+    const placed = placeObjectAt(armedType, x, z, 0, def.defaultScale);
+    if (!placed) {
+      showToast('No room there — keep clear of the tray edge and other objects (moss may sit under rocks)', true);
+      return false;
+    }
+    armedType = null;
+    buildRing.visible = false;
+    setArmedUI();
+    selectedId = placed.id;
+    syncInspector();
+    updateSelectionRing();
+    refreshBuildHint();
+    return true;
+  }
+
+  // Keep the renderer ray in sync with a pointer event's screen coordinates.
+  function rayFromPointer(ev: { clientX: number; clientY: number }): void {
+    const rect = canvas.getBoundingClientRect();
+    ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+  }
+
+  function pickObjectId(ev: { clientX: number; clientY: number }): string | null {
+    rayFromPointer(ev);
+    objectRoot.updateMatrixWorld(true);
+    const hits = raycaster.intersectObject(objectRoot, true);
+    if (hits.length === 0) return null;
+    let o: THREE.Object3D | null = hits[0].object;
+    while (o) {
+      if (typeof o.userData.objectId === 'string') return o.userData.objectId as string;
+      o = o.parent;
+    }
+    return null;
+  }
+
+  function updateBuildCursor(ev: PointerEvent): void {
+    if (mode !== 'build' || !armedType || buildDrag) {
+      buildRing.visible = false;
+      return;
+    }
+    const def = getObjectDef(armedType);
+    if (!def) {
+      buildRing.visible = false;
+      return;
+    }
+    const hit = pointerToSand(ev);
+    if (!hit || !hit.inside) {
+      buildRing.visible = false;
+      return;
+    }
+    const sx = snapTo(hit.x);
+    const sz = snapTo(hit.z);
+    const ok = canPlaceAt(armedType, sx, sz, def.defaultScale);
+    const r = def.footprint * def.defaultScale;
+    buildRing.visible = true;
+    buildRing.scale.set(r, r, 1);
+    buildRing.position.set(sx, SAND_BASE_Y + 0.04, sz);
+    (buildRing.material as THREE.MeshBasicMaterial).color.set(ok ? RING_OK : RING_BAD);
+  }
+
+  interface BuildDrag {
+    pointerId: number;
+    id: string;
+    offsetX: number;
+    offsetZ: number;
+    startX: number;
+    startZ: number;
+    moved: boolean;
+  }
+  let buildDrag: BuildDrag | null = null;
+
+  function onBuildPointerDown(ev: PointerEvent): void {
+    if (ev.button !== 0 || buildDrag) return;
+    if (armedType) {
+      const hit = pointerToSand(ev);
+      if (!hit || !hit.inside) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      tryPlaceArmed(hit.x, hit.z);
+      return;
+    }
+    const picked = pickObjectId(ev);
+    if (!picked) {
+      if (selectedId) selectObject(null);
+      return; // empty sand: OrbitControls owns this left-drag (orbit)
+    }
+    const obj = placedObjects.find((o) => o.id === picked);
+    if (!obj) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    selectObject(obj.id);
+    const hit = pointerToSand(ev);
+    const hx = hit ? hit.x : obj.x;
+    const hz = hit ? hit.z : obj.z;
+    buildDrag = {
+      pointerId: ev.pointerId,
+      id: obj.id,
+      offsetX: obj.x - hx,
+      offsetZ: obj.z - hz,
+      startX: obj.x,
+      startZ: obj.z,
+      moved: false,
+    };
+    canvas.classList.add('is-dragging');
+    try {
+      canvas.setPointerCapture(ev.pointerId);
+    } catch {
+      /* pointer capture is best-effort */
+    }
+    refreshBuildHint();
+  }
+
+  function onBuildPointerMove(ev: PointerEvent): void {
+    if (buildDrag) {
+      if (ev.pointerId !== buildDrag.pointerId) return;
+      ev.preventDefault();
+      const hit = pointerToSand(ev);
+      if (!hit) return;
+      const obj = placedObjects.find((o) => o.id === buildDrag!.id);
+      if (!obj) return;
+      const cx = snapTo(clamp(hit.x + buildDrag.offsetX, -SAND_HALF_W, SAND_HALF_W));
+      const cz = snapTo(clamp(hit.z + buildDrag.offsetZ, -SAND_HALF_D, SAND_HALF_D));
+      if (canPlaceAt(obj.type, cx, cz, obj.scale, obj.id)) {
+        if (Math.hypot(cx - obj.x, cz - obj.z) > 0.004) {
+          obj.x = cx;
+          obj.z = cz;
+          const group = objectGroups.get(obj.id);
+          group?.position.set(cx, SAND_BASE_Y, cz);
+          if (!buildDrag.moved) {
+            buildDrag.moved = true;
+            refreshBuildHint();
+          }
+          requestShadowUpdate();
+        }
+        placeSelectionRing(obj, cx, cz, RING_OK);
+      } else {
+        (selectionRing.material as THREE.MeshBasicMaterial).color.set(RING_BAD);
+      }
+      return;
+    }
+    updateBuildCursor(ev);
+  }
+
+  function finishBuildPointer(ev: PointerEvent, cancelled: boolean): void {
+    if (!buildDrag || ev.pointerId !== buildDrag.pointerId) return;
+    const drag = buildDrag;
+    buildDrag = null;
+    canvas.classList.remove('is-dragging');
+    if (canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
+    const obj = placedObjects.find((o) => o.id === drag.id);
+    if (obj) {
+      if (cancelled) {
+        obj.x = drag.startX;
+        obj.z = drag.startZ;
+        objectGroups.get(obj.id)?.position.set(obj.x, SAND_BASE_Y, obj.z);
+      } else if (drag.moved) {
+        // Set down: press a fresh depression at the final resting place, in one undo group.
+        const def = getObjectDef(obj.type);
+        if (def && def.depression > 0) pressSand(obj.x, obj.z, def.footprint * obj.scale, def.depression);
+      }
+    }
+    requestShadowUpdate();
+    refreshBuildHint();
+    updateSelectionRing();
+  }
+
+  // Sliders + delete/deselect buttons.
+  objRotationInput.addEventListener('input', () => {
+    const obj = selectedId ? placedObjects.find((o) => o.id === selectedId) : undefined;
+    if (!obj) return;
+    const deg = Number(objRotationInput.value);
+    obj.rotationY = (deg * Math.PI) / 180;
+    const group = objectGroups.get(obj.id);
+    if (group) group.rotation.y = obj.rotationY;
+    objRotationValue.textContent = `${Math.round(deg)}°`;
+    paintRange(objRotationInput);
+    requestShadowUpdate();
+  });
+  objScaleInput.addEventListener('input', () => {
+    const obj = selectedId ? placedObjects.find((o) => o.id === selectedId) : undefined;
+    if (!obj) return;
+    const next = Number(objScaleInput.value);
+    if (!canPlaceAt(obj.type, obj.x, obj.z, next, obj.id)) {
+      showToast('No room to scale that far here', true);
+      syncInspector();
+      return;
+    }
+    obj.scale = next;
+    const group = objectGroups.get(obj.id);
+    if (group) group.scale.setScalar(next);
+    objScaleValue.textContent = `${next.toFixed(2)}×`;
+    paintRange(objScaleInput);
+    updateSelectionRing();
+    requestShadowUpdate();
+  });
+  objDeleteBtn.addEventListener('click', () => {
+    if (!selectedId) return;
+    if (deleteObjectById(selectedId)) showToast('Object removed');
+  });
+  objDeselectBtn.addEventListener('click', () => selectObject(null));
+
+  // Wheel over the selected object rotates it (snapped to 7.5°) instead of zooming the camera.
+  function onCanvasWheel(ev: WheelEvent): void {
+    if (mode !== 'build' || !selectedId || buildDrag) return;
+    const obj = placedObjects.find((o) => o.id === selectedId);
+    const group = objectGroups.get(selectedId);
+    if (!obj || !group) return;
+    rayFromPointer(ev);
+    objectRoot.updateMatrixWorld(true);
+    const hits = raycaster.intersectObject(group, true);
+    if (hits.length === 0) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    const step = (Math.PI / 24) * (ev.deltaY > 0 ? -1 : 1);
+    obj.rotationY = wrapAngle(obj.rotationY + step);
+    group.rotation.y = obj.rotationY;
+    syncInspector();
+    requestShadowUpdate();
+  }
+
+  function setMode(next: 'rake' | 'build'): void {
+    if (activeStroke) {
+      sandField.endStroke();
+      activeStroke = null;
+    }
+    buildDrag = null;
+    canvas.classList.remove('is-dragging');
+    mode = next;
+    document.body.dataset.mode = mode;
+    modeRakeBtn.classList.toggle('active', mode === 'rake');
+    modeRakeBtn.setAttribute('aria-selected', String(mode === 'rake'));
+    modeBuildBtn.classList.toggle('active', mode === 'build');
+    modeBuildBtn.setAttribute('aria-selected', String(mode === 'build'));
+    // Rake: left = rake, right-drag = orbit, middle = pan. Build: left-drag empty = orbit, right/middle = pan.
+    controls.mouseButtons =
+      mode === 'rake'
+        ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+        : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+    canvas.classList.toggle('mode-rake', mode === 'rake');
+    canvas.classList.toggle('mode-build', mode === 'build');
+    leftPanel.hidden = mode !== 'rake';
+    buildSection.hidden = mode !== 'build';
+    brushRing.visible = false;
+    buildRing.visible = false;
+    if (mode === 'rake') {
+      armedType = null;
+      setArmedUI();
+      setHint(hintFor(activeTool));
+    } else {
+      setHint('Build Mode — pick an object from the library · Drag objects to move · Left-drag empty space to orbit');
+      refreshBuildHint();
+    }
+    updateSelectionRing();
+  }
+
+  modeRakeBtn.addEventListener('click', () => setMode('rake'));
+  modeBuildBtn.addEventListener('click', () => setMode('build'));
+
+  // Capture-phase pointerdown lets Build/Rake claim a gesture before OrbitControls sees it.
+  canvas.addEventListener(
+    'pointerdown',
+    (ev) => {
+      if (mode === 'rake') {
+        const before = activeStroke;
+        const prevRedo = sandField.historyVersion;
+        onRakePointerDown(ev);
+        // If the rake handler accepted the gesture it either started a stroke or pushed history.
+        if (before !== activeStroke || prevRedo !== sandField.historyVersion) ev.stopImmediatePropagation();
+      } else {
+        onBuildPointerDown(ev);
+      }
+    },
+    { capture: true },
+  );
+  canvas.addEventListener('pointermove', (ev) => {
+    if (mode === 'rake') onRakePointerMove(ev);
+    else onBuildPointerMove(ev);
+  });
+  canvas.addEventListener('pointerup', (ev) => {
+    if (mode === 'rake') finishRakeStroke(ev, true);
+    else finishBuildPointer(ev, false);
+  });
+  canvas.addEventListener('pointercancel', (ev) => {
+    if (mode === 'rake') finishRakeStroke(ev, false);
+    else finishBuildPointer(ev, true);
+  });
   canvas.addEventListener('pointerleave', () => {
     if (!activeStroke) brushRing.visible = false;
+    if (!buildDrag) buildRing.visible = false;
   });
+  canvas.addEventListener('wheel', onCanvasWheel, { passive: false, capture: true });
+
+  setMode('rake');
 
   // ── Undo / redo / reset ────────────────────────────────────────────────
   const undoBtn = $<HTMLButtonElement>('undo-btn');
@@ -690,9 +1275,34 @@ async function boot(): Promise<void> {
       return;
     }
     if (ev.altKey) return;
+    if (key === 'escape') {
+      if (mode === 'build') {
+        if (armedType) armObject(null);
+        else if (selectedId) selectObject(null);
+      }
+      return;
+    }
+    if (key === 'delete' || key === 'backspace') {
+      if (mode === 'build' && selectedId) {
+        ev.preventDefault();
+        if (deleteObjectById(selectedId)) showToast('Object removed');
+      }
+      return;
+    }
+    if (key === 'b' && !ev.shiftKey) {
+      ev.preventDefault();
+      setMode('build');
+      return;
+    }
+    if (key === 'r' && !ev.shiftKey) {
+      ev.preventDefault();
+      setMode('rake');
+      return;
+    }
     const tool = availableTools.find((t) => t.hotkey === ev.key);
     if (tool) {
       ev.preventDefault();
+      if (mode !== 'rake') setMode('rake');
       selectTool(tool.id);
     }
   });
@@ -756,7 +1366,6 @@ async function boot(): Promise<void> {
     renderer.setSize(window.innerWidth, window.innerHeight, false);
   });
 
-  canvas.classList.add('mode-rake');
   updateBrushRingRadius();
   syncToolUI();
 
@@ -791,6 +1400,36 @@ async function boot(): Promise<void> {
         mode: stamp.mode,
       };
     },
+    getMode: () => mode,
+    setMode: (next: 'rake' | 'build') => setMode(next),
+    getObjects: () => placedObjects.map((o) => ({ ...o })),
+    getSelectedId: () => selectedId,
+    getArmedType: () => armedType,
+    placeObject: (type, x, z, rotationY = 0, scale) => {
+      const placed = placeObjectAt(type, x, z, rotationY, scale);
+      return placed ? { ...placed } : null;
+    },
+    removeObject: (id) => deleteObjectById(id),
+    selectObject: (id) => selectObject(id),
+    armObject: (type) => armObject(type),
+    canPlaceAt: (type, x, z, scale = 1, ignoreId = null) => canPlaceAt(type, x, z, scale, ignoreId),
+    auditLibrary: () =>
+      OBJECT_LIBRARY.map((def) => {
+        const g = def.create();
+        const b = measureGroupBounds(g);
+        disposeGroup(g);
+        return {
+          id: def.id,
+          label: def.label,
+          w: b.w,
+          h: b.h,
+          d: b.d,
+          top: b.top,
+          minY: b.minY,
+          longest: Math.max(b.w, b.h, b.d),
+          footprint: def.footprint,
+        };
+      }),
   };
   window.__zen = debug;
 

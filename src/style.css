@@ -83,6 +83,10 @@ input:focus-visible {
   cursor: grab;
 }
 
+#scene-canvas.mode-build.armed {
+  cursor: copy;
+}
+
 #scene-canvas.mode-build.is-dragging {
   cursor: grabbing;
 }

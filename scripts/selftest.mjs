@@ -142,6 +142,25 @@ async function main() {
       check('WebGPU: loaded with WebGPURenderer (no fallback)', webgpuOk, `"${info.renderer}"`);
       check('WebGPU: canvas has a non-zero backing store', info.canvasW > 0 && info.canvasH > 0, `${info.canvasW}x${info.canvasH}`);
       check('WebGPU: no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+      if (PHASE >= 3) {
+        // Exercise TSL/WebGPU material paths: PBR stone, transparent physical water, instanced pine needles, double-sided lathe.
+        await page.evaluate(() => {
+          window.__zen.setMode('build');
+          window.__zen.placeObject('rock-round-large', -1.0, -0.32, 0.4);
+          window.__zen.placeObject('moss-patch', -0.7, -0.5, 0.2);
+          window.__zen.placeObject('pine-bonsai', 0.42, -0.52, 0.3);
+          window.__zen.placeObject('stone-lantern', 1.06, -0.5, 0.3);
+          window.__zen.placeObject('water-basin', 1.05, 0.02);
+          window.__zen.placeObject('arched-bridge', 0.3, 0.44, 0.1);
+        });
+        await page.waitForTimeout(1100);
+        const wgpuObjects = await page.evaluate(() => ({ count: window.__zen.getObjects().length, renderer: window.__zen.rendererKind }));
+        check(
+          'WebGPU: library objects with PBR, water and instancing render with no console errors',
+          wgpuObjects.count === 6 && wgpuObjects.renderer === 'webgpu' && errors.length === 0,
+          `placed ${wgpuObjects.count}, errors ${errors.length}${errors.length ? `: ${errors[0]}` : ''}`,
+        );
+      }
       await context.close();
     }
 
@@ -465,6 +484,261 @@ async function main() {
       );
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(120);
+    }
+
+    // ── 5. Build Mode: library, placement, drag, rotate, scale, delete ──
+    if (PHASE >= 3) {
+      section('Build Mode — procedural library, placement, move, rotate, scale, overlap, delete');
+
+      await page.click('#mode-build');
+      await page.waitForTimeout(180);
+      const modeInfo = await page.evaluate(() => ({
+        mode: window.__zen.getMode(),
+        buildHidden: document.getElementById('build-section')?.hidden,
+        leftHidden: document.getElementById('left-panel')?.hidden,
+        activeBuild: document.getElementById('mode-build')?.classList.contains('active'),
+      }));
+      check(
+        'Mode toggle switches to Build Mode (library visible, rake tools tucked away)',
+        modeInfo.mode === 'build' && modeInfo.buildHidden === false && modeInfo.leftHidden === true && modeInfo.activeBuild === true,
+      );
+
+      const cardIds = await page.$$eval('#object-library .lib-card', (els) => els.map((e) => e.getAttribute('data-object-id')));
+      const requiredIds = [
+        'rock-round-small', 'rock-round-medium', 'rock-round-large',
+        'rock-flat-small', 'rock-flat-medium', 'rock-flat-large',
+        'rock-jagged-small', 'rock-jagged-medium', 'rock-jagged-large',
+        'stone-lantern', 'pine-bonsai', 'moss-patch', 'moss-twin', 'bamboo-fence', 'water-basin', 'arched-bridge', 'stepping-stones',
+      ];
+      check('Library cards include all required objects (9 rocks, lantern, pine, moss, fence, basin, bridge, stepping stones)', requiredIds.every((id) => cardIds.includes(id)) && cardIds.length === 17, `${cardIds.length} cards`);
+
+      const audit = await page.evaluate(() => window.__zen.auditLibrary());
+      const A = Object.fromEntries(audit.map((a) => [a.id, a]));
+      const fmt = (id) => `${id}: w${A[id].w.toFixed(3)} top${A[id].top.toFixed(3)}`;
+      const rocksOk = ['small', 'medium', 'large'].every((size, i) => {
+        const target = [0.18, 0.32, 0.55][i];
+        return ['round', 'flat', 'jagged'].every((shape) => {
+          const a = A[`rock-${shape}-${size}`];
+          return a && Math.abs(a.longest - target) <= 0.0035;
+        });
+      });
+      check('Rocks: 3 shapes × 3 sizes, longest dimension 0.18 / 0.32 / 0.55 m', rocksOk, `M round ${A['rock-round-medium'].longest.toFixed(3)} m, L flat ${A['rock-flat-large'].longest.toFixed(3)} m`);
+      check('Stone lantern is 0.55 m tall', Math.abs(A['stone-lantern'].top - 0.55) <= 0.004 && Math.abs(A['stone-lantern'].h - 0.55) <= 0.004, fmt('stone-lantern'));
+      check('Water basin is 0.45 m diameter × 0.28 m tall', Math.abs(A['water-basin'].w - 0.45) <= 0.004 && Math.abs(A['water-basin'].d - 0.45) <= 0.004 && Math.abs(A['water-basin'].top - 0.28) <= 0.004, fmt('water-basin'));
+      check('Arched bridge is 0.90 m long with a 0.22 m arch peak', Math.abs(A['arched-bridge'].w - 0.9) <= 0.005 && Math.abs(A['arched-bridge'].top - 0.22) <= 0.004, fmt('arched-bridge'));
+      check('Stepping stones are 0.04 m thick (3 × Ø 0.28 m slabs)', Math.abs(A['stepping-stones'].top - 0.04) <= 0.003 && A['stepping-stones'].w > 0.7 && A['stepping-stones'].w < 1.0, fmt('stepping-stones'));
+      check('Pine bonsai is 0.70 m tall', Math.abs(A['pine-bonsai'].top - 0.7) <= 0.004 && Math.abs(A['pine-bonsai'].h - 0.7) <= 0.004, fmt('pine-bonsai'));
+      check(
+        'Moss patches are 0.40 m diameter and at most 0.015 m thick',
+        ['moss-patch', 'moss-twin'].every((id) => Math.abs(A[id].w - 0.4) <= 0.004 && Math.abs(A[id].d - 0.4) <= 0.004 && A[id].top <= 0.015),
+        `${fmt('moss-patch')}; ${fmt('moss-twin')}`,
+      );
+      check('Bamboo fence segment is 1.0 m long × 0.35 m tall', Math.abs(A['bamboo-fence'].w - 1.0) <= 0.005 && Math.abs(A['bamboo-fence'].top - 0.35) <= 0.004, fmt('bamboo-fence'));
+
+      // Place via the real UI: arm a library card, click the sand.
+      const beforePlaceCenter = await page.evaluate(() => window.__zen.sand.getHeight(0.3, 0.15));
+      await page.click('#object-library .lib-card[data-object-id="rock-round-medium"]');
+      await page.waitForTimeout(100);
+      const armedInfo = await page.evaluate(() => ({
+        armed: window.__zen.getArmedType(),
+        activeCard: document.querySelector('#object-library .lib-card.active')?.getAttribute('data-object-id'),
+        hint: document.getElementById('build-hint')?.textContent ?? '',
+      }));
+      check('Clicking a library card arms placement and highlights the card', armedInfo.armed === 'rock-round-medium' && armedInfo.activeCard === 'rock-round-medium' && /Click the sand to place/.test(armedInfo.hint), armedInfo.hint);
+
+      const placePt = await worldPoint(0.3, 0.09, 0.15);
+      await page.mouse.click(placePt.x, placePt.y);
+      await page.waitForTimeout(260);
+      const placedInfo = await page.evaluate(() => ({
+        objects: window.__zen.getObjects(),
+        selected: window.__zen.getSelectedId(),
+        inspectorHidden: document.getElementById('object-inspector')?.hidden,
+        center: window.__zen.sand.getHeight(0.3, 0.15),
+        undo: window.__zen.sand.undoDepth,
+        armed: window.__zen.getArmedType(),
+      }));
+      const rock = placedInfo.objects[0];
+      check(
+        'Clicking the sand places the armed object and selects it',
+        placedInfo.objects.length === 1 && rock?.type === 'rock-round-medium' && placedInfo.selected === rock?.id && placedInfo.inspectorHidden === false && placedInfo.armed === null,
+        JSON.stringify(rock),
+      );
+      check(
+        'Placing an object presses a visible sand depression around its base',
+        placedInfo.center < beforePlaceCenter - 0.002,
+        `sand centre ${((beforePlaceCenter - 0.09) * 1000).toFixed(2)} → ${((placedInfo.center - 0.09) * 1000).toFixed(2)} mm`,
+      );
+
+      // Drag the rock to a new spot on the sand.
+      const beforeMoveCenter = await page.evaluate(() => window.__zen.sand.getHeight(0.78, 0.08));
+      const undoBeforeMove = placedInfo.undo;
+      const fromPt = await worldPoint(rock.x, 0.17, rock.z);
+      const toPt = await worldPoint(0.78, 0.09, 0.08);
+      await page.mouse.move(fromPt.x, fromPt.y);
+      await page.mouse.down();
+      await page.mouse.move(toPt.x, toPt.y, { steps: 24 });
+      await page.mouse.up();
+      await page.waitForTimeout(280);
+      const movedInfo = await page.evaluate(() => ({
+        objects: window.__zen.getObjects(),
+        selected: window.__zen.getSelectedId(),
+        afterCenter: window.__zen.sand.getHeight(0.78, 0.08),
+        undo: window.__zen.sand.undoDepth,
+      }));
+      const movedRock = movedInfo.objects[0];
+      check(
+        'Dragging an object moves it on the tray and keeps it selected',
+        !!movedRock && Math.hypot(movedRock.x - rock.x, movedRock.z - rock.z) > 0.2 && movedInfo.selected === rock.id,
+        `moved (${rock.x}, ${rock.z}) → (${movedRock?.x}, ${movedRock?.z})`,
+      );
+      check(
+        'Moving an object stamps a fresh depression at its new resting place',
+        movedInfo.afterCenter < beforeMoveCenter - 0.002 && movedInfo.undo === undoBeforeMove + 1,
+        `centre ${((beforeMoveCenter - 0.09) * 1000).toFixed(2)} → ${((movedInfo.afterCenter - 0.09) * 1000).toFixed(2)} mm, undo +${movedInfo.undo - undoBeforeMove}`,
+      );
+
+      // Wheel over the selected object rotates it instead of zooming the camera.
+      const beforeWheel = await page.evaluate(() => ({
+        rot: window.__zen.getObjects()[0].rotationY,
+        cam: window.__zen.camera.position.toArray(),
+      }));
+      const overObj = await worldPoint(movedRock.x, 0.17, movedRock.z);
+      await page.mouse.move(overObj.x, overObj.y);
+      await page.mouse.wheel(0, -120);
+      await page.waitForTimeout(180);
+      const afterWheel = await page.evaluate(() => ({
+        rot: window.__zen.getObjects()[0].rotationY,
+        cam: window.__zen.camera.position.toArray(),
+      }));
+      const camDelta = Math.hypot(afterWheel.cam[0] - beforeWheel.cam[0], afterWheel.cam[1] - beforeWheel.cam[1], afterWheel.cam[2] - beforeWheel.cam[2]);
+      const rotDelta = Math.abs(afterWheel.rot - beforeWheel.rot);
+      check(
+        'Scrolling over the selected object rotates it by 7.5° without zooming the camera',
+        rotDelta > 0.1 && rotDelta < 0.2 && camDelta < 0.002,
+        `rotation Δ ${(rotDelta * 180 / Math.PI).toFixed(1)}°, camera Δ ${camDelta.toFixed(5)} m`,
+      );
+
+      // Rotation and scale sliders.
+      await setRange('#obj-rotation', 90);
+      await setRange('#obj-scale', 1.25);
+      const sliderInfo = await page.evaluate(() => ({
+        objects: window.__zen.getObjects(),
+        rotLabel: document.getElementById('obj-rotation-value')?.textContent,
+        scaleLabel: document.getElementById('obj-scale-value')?.textContent,
+        scaleMin: document.getElementById('obj-scale')?.min,
+        scaleMax: document.getElementById('obj-scale')?.max,
+      }));
+      const scaled = sliderInfo.objects[0];
+      check(
+        'Rotation slider sets 90° and scale slider sets 1.25× within the object limits',
+        Math.abs(scaled.rotationY - Math.PI / 2) < 0.01 && Math.abs(scaled.scale - 1.25) < 0.001 && sliderInfo.rotLabel === '90°' && sliderInfo.scaleLabel === '1.25×' && sliderInfo.scaleMin === '0.6' && sliderInfo.scaleMax === '1.6',
+        `rotation ${sliderInfo.rotLabel}, scale ${sliderInfo.scaleLabel} (limits ${sliderInfo.scaleMin}–${sliderInfo.scaleMax})`,
+      );
+
+      // Collision rules: tray edge blocks, object overlap blocks, moss under rock allowed.
+      const pp = A['rock-round-small'] && scaled;
+      const rules = await page.evaluate(
+        ([x, z]) => ({
+          rockOnRock: window.__zen.canPlaceAt('rock-jagged-small', x, z, 1),
+          mossOnRock: window.__zen.canPlaceAt('moss-patch', x, z, 1),
+          mossOnMoss: window.__zen.canPlaceAt('moss-twin', x, z, 1),
+          edgeLeft: window.__zen.canPlaceAt('rock-flat-large', -1.42, 0, 1),
+          edgeCorner: window.__zen.canPlaceAt('water-basin', 1.35, 0.9, 1),
+          inBounds: window.__zen.canPlaceAt('water-basin', 1.1, 0.6, 1),
+        }),
+        [pp.x, pp.z],
+      );
+      check(
+        'Tray bounds reject objects that would cross the frame',
+        rules.edgeLeft === false && rules.edgeCorner === false && rules.inBounds === true,
+        `left edge ${rules.edgeLeft}, corner ${rules.edgeCorner}, interior ${rules.inBounds}`,
+      );
+      check(
+        'Object overlap is blocked except for moss under a rock',
+        rules.rockOnRock === false && rules.mossOnRock === true,
+        `rock-on-rock ${rules.rockOnRock}, moss-on-rock ${rules.mossOnRock}`,
+      );
+
+      // Real UI rejection: arm a rock and click on top of the existing rock → blocked.
+      await page.click('#object-library .lib-card[data-object-id="rock-jagged-small"]');
+      const blockPt = await worldPoint(scaled.x, 0.09, scaled.z);
+      await page.mouse.click(blockPt.x, blockPt.y);
+      await page.waitForTimeout(180);
+      const blocked = await page.evaluate(() => ({
+        count: window.__zen.getObjects().length,
+        armed: window.__zen.getArmedType(),
+        toast: document.getElementById('toast')?.textContent ?? '',
+      }));
+      check(
+        'Overlapping rock placement is rejected through the UI and surfaces a reason',
+        blocked.count === 1 && blocked.armed === 'rock-jagged-small' && /No room/.test(blocked.toast),
+        blocked.toast,
+      );
+
+      // Moss under the rock is allowed, even when clicked right on the same spot.
+      await page.keyboard.press('Escape');
+      await page.click('#object-library .lib-card[data-object-id="moss-patch"]');
+      await page.mouse.click(blockPt.x, blockPt.y);
+      await page.waitForTimeout(220);
+      const mossPlaced = await page.evaluate(() => ({
+        objects: window.__zen.getObjects(),
+        selected: window.__zen.getSelectedId(),
+        inspectorName: document.getElementById('object-inspector-name')?.textContent,
+      }));
+      const moss = mossPlaced.objects.find((o) => o.type === 'moss-patch');
+      check(
+        'Moss can be placed overlapping a rock (moss under rock)',
+        mossPlaced.objects.length === 2 && !!moss && mossPlaced.selected === moss.id && mossPlaced.inspectorName === 'Moss Patch',
+        JSON.stringify(moss ? { x: moss.x, z: moss.z } : null),
+      );
+      const mossMoss = await page.evaluate(
+        ([x, z]) => window.__zen.canPlaceAt('moss-twin', x, z, 1),
+        [moss ? moss.x : 0, moss ? moss.z : 0],
+      );
+      check('Moss-on-moss overlap is rejected (only moss-under-rock is allowed)', mossMoss === false);
+
+      // Delete via button, then via keyboard.
+      await page.evaluate((id) => window.__zen.selectObject(id), rock.id);
+      await page.waitForTimeout(80);
+      await page.click('#obj-delete');
+      await page.waitForTimeout(160);
+      const afterDeleteBtn = await page.evaluate(() => ({
+        objects: window.__zen.getObjects(),
+        selected: window.__zen.getSelectedId(),
+        inspectorHidden: document.getElementById('object-inspector')?.hidden,
+        rootChildren: document.querySelector('#object-library') ? window.__zen.scene.getObjectByName('placed-objects')?.children.length : -1,
+      }));
+      check(
+        'Delete Object button removes the selected rock from state and scene',
+        afterDeleteBtn.objects.length === 1 && afterDeleteBtn.objects[0].type === 'moss-patch' && afterDeleteBtn.selected === null && afterDeleteBtn.inspectorHidden === true && afterDeleteBtn.rootChildren === 1,
+      );
+      await page.evaluate((id) => window.__zen.selectObject(id), moss.id);
+      await page.waitForTimeout(80);
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(160);
+      const afterDeleteKey = await page.evaluate(() => ({
+        objects: window.__zen.getObjects(),
+        rootChildren: window.__zen.scene.getObjectByName('placed-objects')?.children.length ?? -1,
+        inspectorHidden: document.getElementById('object-inspector')?.hidden,
+      }));
+      check('Delete key removes the selected moss object', afterDeleteKey.objects.length === 0 && afterDeleteKey.rootChildren === 0 && afterDeleteKey.inspectorHidden === true);
+
+      // Escape cancels an armed placement; switching back to Rake restores the tools.
+      await page.click('#object-library .lib-card[data-object-id="rock-flat-small"]');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(80);
+      const escaped = await page.evaluate(() => window.__zen.getArmedType());
+      await page.click('#mode-rake');
+      await page.waitForTimeout(160);
+      const backToRake = await page.evaluate(() => ({
+        mode: window.__zen.getMode(),
+        leftHidden: document.getElementById('left-panel')?.hidden,
+        buildHidden: document.getElementById('build-section')?.hidden,
+      }));
+      check(
+        'Escape disarms placement and Rake Mode restores the tools panel',
+        escaped === null && backToRake.mode === 'rake' && backToRake.leftHidden === false && backToRake.buildHidden === true,
+      );
     }
 
     // ── further phases get appended below as the app grows ──────────────

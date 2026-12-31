@@ -415,6 +415,96 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
   };
 }
 
+/**
+ * Procedural bamboo: base #c2a878 with vertical fibres and three raised node
+ * rings per wrap (CylinderGeometry V runs 0..1 along the pole).
+ */
+export function createBambooTextures(seed = 41): WoodTextures {
+  const W = 128;
+  const H = 256;
+  const [ca, ctxA] = makeCanvas(W, H);
+  const [cn, ctxN] = makeCanvas(W, H);
+  const [cr, ctxR] = makeCanvas(W, H);
+  const imgA = ctxA.createImageData(W, H);
+  const imgN = ctxN.createImageData(W, H);
+  const imgR = ctxR.createImageData(W, H);
+  const heights = new Float32Array(W * H);
+  const TAU = Math.PI * 2;
+  const nodes = [0.22, 0.5, 0.79];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const u = x / W;
+      const v = y / H;
+      const fibre =
+        0.5 +
+        0.22 * Math.sin(u * TAU * 9 + 1.4 * Math.sin(v * TAU * 2 + seed)) +
+        0.16 * Math.sin(u * TAU * 17 + 2.1 * Math.sin(v * TAU * 3 + 0.7)) +
+        0.12 * Math.sin(u * TAU * 5 + v * TAU * 4 + 0.3);
+      let node = 0;
+      for (const ny of nodes) {
+        const d = Math.min(Math.abs(v - ny), 1 - Math.abs(v - ny));
+        node += Math.exp(-Math.pow(d / 0.013, 2));
+      }
+      const band = Math.exp(-Math.pow((v - 0.62) / 0.32, 2));
+      let r = 194 * (0.86 + 0.2 * fibre);
+      let g = 168 * (0.87 + 0.19 * fibre);
+      let b = 120 * (0.84 + 0.2 * fibre);
+      // Sun-bleached mid section, slightly deeper ends.
+      const tone = 0.92 + 0.12 * band;
+      r *= tone;
+      g *= tone;
+      b *= tone;
+      // Node rings: dark groove with a pale collar just beside it.
+      r *= 1 - 0.5 * node;
+      g *= 1 - 0.52 * node;
+      b *= 1 - 0.55 * node;
+      r += 22 * Math.exp(-Math.pow((v - 0.235) / 0.012, 2));
+      g += 18 * Math.exp(-Math.pow((v - 0.235) / 0.012, 2));
+      b += 10 * Math.exp(-Math.pow((v - 0.235) / 0.012, 2));
+      const p = i * 4;
+      imgA.data[p] = clamp01(r / 255) * 255;
+      imgA.data[p + 1] = clamp01(g / 255) * 255;
+      imgA.data[p + 2] = clamp01(b / 255) * 255;
+      imgA.data[p + 3] = 255;
+      heights[i] = fibre * 0.45 + node * 1.1;
+    }
+  }
+  const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 1.8;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 1.3;
+      let nx = -dx;
+      let ny = dy;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len;
+      ny /= len;
+      nz /= len;
+      const p = i * 4;
+      imgN.data[p] = Math.round((nx * 0.5 + 0.5) * 255);
+      imgN.data[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      imgN.data[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      imgN.data[p + 3] = 255;
+      const rv = Math.round(clamp01(0.52 + (hash2(x, y, seed + 3) - 0.5) * 0.16) * 255);
+      imgR.data[p] = rv;
+      imgR.data[p + 1] = rv;
+      imgR.data[p + 2] = rv;
+      imgR.data[p + 3] = 255;
+    }
+  }
+  ctxA.putImageData(imgA, 0, 0);
+  ctxN.putImageData(imgN, 0, 0);
+  ctxR.putImageData(imgR, 0, 0);
+  return {
+    map: finishTexture(ca, { srgb: true, repeat: [1, 1] }),
+    normalMap: finishTexture(cn, { repeat: [1, 1] }),
+    roughnessMap: finishTexture(cr, { repeat: [1, 1] }),
+  };
+}
+
 /** Soft irregular organic material (moss / foliage) with a strong normal map. */
 export function createMossTextures(seed = 11): StoneTextures {
   const W = 256;
