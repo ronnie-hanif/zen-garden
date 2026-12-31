@@ -893,3 +893,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=100`, `idleFps=99.8`, `errors=[]`; `a0={enabled:false,state:closed,strokes:0}`; `aOff={enabled:false,state:closed,strokes:0}` (no stroke sound while off); `aOn={enabled:true,state:running,strokes:0}` after toggle click; `aOnAfter={enabled:true,state:running,strokes:3}` after drag while on (rate-limited soft whispers); toggled back off -> label `Sound off`. Audio source audit D8: procedural-only WebAudio graph, no files/network, stroke amp <= 0.03 (audio.ts L170), 0.06 s rate limit (L157), fade-in 1.3 s / out 0.45 s, timers cleaned.
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; sound checks: default OFF, toggle running, mute OFF, sand strokes 0 -> 2 on -> 2 off; zero console errors).
 - **Verdict:** PASS. Harness clip fix only (`SELF-DONE: loop-shot sound topbar crop widened to show full control`); no app sound code change needed.
+
+### M28 - TARGET (written before checks/code)
+- **Loop:** M28 (Block C: camera damping / slowed presets).
+- **One check:** verify OrbitControls is damped with slowed rotate/zoom/pan speeds and camera view presets ease over ~980 ms without snapping; fix only if damping disabled, speeds/jump feel instant, or camera preset teleports.
+- **Measurable check:** loop-shot `camera` captures `m28-camera-low.png`; JSON base `enableDamping=true`, `dampingFactor=0.055`, `rotateSpeed=0.5`, `zoomSpeed=0.66`, `panSpeed=0.56`; 16 y-samples over ~1.4 s during Top->Low tween show gradual eased transition (no single-step jump from top ~4.98 to low ~1.02); selftest camera damping + preset checks; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M28 - PASS: Camera damping and eased view presets avoid snapping
+- **Screenshot:** `screenshots/m28-camera-low.png` (Low Angle after Top->Low tween, hero garden, HUD awake) - full tray/pine/basin/lantern framed from low grazing angle, frosted panels legible, no jump/blank frame.
+- **Metrics (loop-shot JSON):** `startFps=100`, `idleFps=99.5`, `errors=[]`; controls `enableDamping=true`, `dampingFactor=0.055`, `rotateSpeed=0.5`, `zoomSpeed=0.66`, `panSpeed=0.56`; y over 16 samples (90 ms spacing): 4.97, 4.87, 4.62, 4.07, 3.26, 2.29, 1.64, 1.23, 1.07, 1.02 (settled ~939 ms) - smooth eased tween, max single-step drop 0.81 m (at mid tween) vs instant 3.96 m snap. Selftest preset positions Top `(0,4.98,0.24)`, Low `(2.55,1.02,2.95)`, Reset `(0,3.54,4.24)`; damping check passes.
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 100 FPS, raking 100 FPS; zero console errors).
+- **Verdict:** PASS. No code change needed.
