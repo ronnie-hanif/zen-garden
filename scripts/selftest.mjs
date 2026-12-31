@@ -430,16 +430,34 @@ async function main() {
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(120);
 
-      // Mound: raises a smooth positive hill.
+      // Mound (Iteration-2): one drag at 100% width must raise a smooth ~2 cm hill.
+      // Before/after readout: centre sample increases, shoulder rises less, edges untouched.
       await page.keyboard.press('5');
+      await setRange('#brush-size', 100);
       const flatBeforeMound = await sandSnapshot();
-      await dragWorld([0.25, 0.09, 0.1], [0.52, 0.09, 0.16], 12);
+      const moundBefore = await page.evaluate(() => {
+        const y = (x, z) => window.__zen.sand.getHeight(x, z) - 0.09;
+        return { center: y(0.3, 0.12), shoulder: y(0.3, 0.12 + 0.08), edgeA: y(0.3, 0.12 + 0.2), edgeB: y(0.3, 0.12 - 0.2), brush: window.__zen.getBrushInfo() };
+      });
+      await dragWorld([0.08, 0.09, 0.12], [0.52, 0.09, 0.12], 18);
       const moundSnap = await sandSnapshot();
-      const moundInfo = await page.evaluate(() => ({ center: window.__zen.sand.getHeight(0.38, 0.13) - 0.09, edge: window.__zen.sand.getHeight(0.66, 0.13) - 0.09 }));
+      const moundAfter = await page.evaluate(() => {
+        const y = (x, z) => window.__zen.sand.getHeight(x, z) - 0.09;
+        return { center: y(0.3, 0.12), shoulder: y(0.3, 0.12 + 0.08), edgeA: y(0.3, 0.12 + 0.2), edgeB: y(0.3, 0.12 - 0.2) };
+      });
+      const moundCenterGain = moundAfter.center - moundBefore.center;
+      const moundShoulderGain = moundAfter.shoulder - moundBefore.shoulder;
+      const moundEdgeDelta = Math.max(Math.abs(moundAfter.edgeA - moundBefore.edgeA), Math.abs(moundAfter.edgeB - moundBefore.edgeB));
       check(
-        'Mound raises a smooth positive hill in the heightfield',
-        moundSnap.serial !== flatBeforeMound.serial && moundSnap.undo === flatBeforeMound.undo + 1 && moundSnap.max > 0.006 && moundInfo.center > 0.006 && Math.abs(moundInfo.edge) < 0.003,
-        `peak +${(moundSnap.max * 1000).toFixed(2)} mm, centre +${(moundInfo.center * 1000).toFixed(2)} mm`,
+        'Mound drag raises a smooth ~2 cm hill: centre increases while edges stay put',
+        moundSnap.serial !== flatBeforeMound.serial &&
+          moundSnap.undo === flatBeforeMound.undo + 1 &&
+          moundCenterGain >= 0.016 &&
+          moundCenterGain <= 0.026 &&
+          moundShoulderGain > 0.004 &&
+          moundShoulderGain < moundCenterGain * 0.8 &&
+          moundEdgeDelta < 0.00005,
+        `centre ${(moundBefore.center * 1000).toFixed(2)} → ${(moundAfter.center * 1000).toFixed(2)} mm (Δ +${(moundCenterGain * 1000).toFixed(2)} mm), shoulder Δ +${(moundShoulderGain * 1000).toFixed(2)} mm, edge Δ ${(moundEdgeDelta * 1000).toFixed(3)} mm`,
       );
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(120);
@@ -474,22 +492,53 @@ async function main() {
           .join(', '),
       );
 
-      // Sand depression under an object footprint (same basin stamp Build Mode uses on placement/move).
+      // Object footprint stamp (Iteration-2): smooth groove basin, depth ≈ 8 mm, radius = footprint × 1.15.
       const depBefore = await sandSnapshot();
-      const depCenterBefore = await page.evaluate(() => window.__zen.sand.getHeight(0.1, 0.25));
+      const depCenterBefore = await page.evaluate(() => {
+        window.__depBeforeOffsets = Float32Array.from(window.__zen.sand.offsets);
+        return window.__zen.sand.getHeight(0.1, 0.25);
+      });
       await page.evaluate(() => window.__zen.pressSand(0.1, 0.25, 0.16, 1));
       await page.waitForTimeout(120);
       const depAfter = await sandSnapshot();
       const depProbe = await page.evaluate(() => {
         const s = window.__zen.sand;
-        const y = (x, z) => s.getHeight(x, z) - 0.09;
-        const rimRadius = (0.16 * 1.42 + 0.018) * 0.88;
-        return { centerRel: y(0.1, 0.25), rimRel: y(0.1, 0.25 + rimRadius) };
+        const before = window.__depBeforeOffsets;
+        delete window.__depBeforeOffsets;
+        const cx = 0.1;
+        const cz = 0.25;
+        const footprint = 0.16;
+        const expectedRadius = footprint * 1.15;
+        const dx = 3.0 / 255;
+        const dz = 2.0 / 255;
+        let maxDist = 0;
+        let changed = 0;
+        for (let iz = 0; iz < 256; iz++) {
+          for (let ix = 0; ix < 256; ix++) {
+            const i = iz * 256 + ix;
+            if (Math.abs(s.offsets[i] - before[i]) > 2e-6) {
+              changed++;
+              const wx = -1.5 + ix * dx;
+              const wz = -1.0 + iz * dz;
+              maxDist = Math.max(maxDist, Math.hypot(wx - cx, wz - cz));
+            }
+          }
+        }
+        const rimRel = s.getHeight(cx, cz + expectedRadius * 0.88) - 0.09;
+        const centerAfter = s.getHeight(cx, cz);
+        return { centerAfter, maxDist, changed, rimRel, expectedRadius };
       });
+      const depCenterDrop = depCenterBefore - depProbe.centerAfter;
       check(
-        'Object footprint stamp presses a visible depression with a displaced rim',
-        depAfter.serial !== depBefore.serial && depAfter.undo === depBefore.undo + 1 && depProbe.centerRel < depCenterBefore - 0.09 - 0.004 && depProbe.rimRel > 0.001,
-        `centre ${(depProbe.centerRel * 1000).toFixed(2)} mm, rim +${(depProbe.rimRel * 1000).toFixed(2)} mm`,
+        'Object depression: groove basin ≈ 8 mm deep, radius = footprint × 1.15, smooth bowl + low rim',
+        depAfter.serial !== depBefore.serial &&
+          depAfter.undo === depBefore.undo + 1 &&
+          depCenterDrop >= 0.0066 &&
+          depCenterDrop <= 0.0094 &&
+          depProbe.maxDist <= depProbe.expectedRadius + 0.008 &&
+          depProbe.maxDist >= depProbe.expectedRadius - 0.02 &&
+          depProbe.rimRel > 0.0005,
+        `centre drop ${(depCenterDrop * 1000).toFixed(2)} mm, changed radius ${depProbe.maxDist.toFixed(3)} m (expected ${depProbe.expectedRadius.toFixed(3)} m), rim ${(depProbe.rimRel * 1000).toFixed(2)} mm, ${depProbe.changed} samples`,
       );
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(120);
@@ -572,14 +621,14 @@ async function main() {
         placedInfo.objects.length === 1 && rock?.type === 'rock-round-medium' && placedInfo.selected === rock?.id && placedInfo.inspectorHidden === false && placedInfo.armed === null,
         JSON.stringify(rock),
       );
+      const placeDrop = beforePlaceCenter - placedInfo.center;
       check(
-        'Placing an object presses a visible sand depression around its base',
-        placedInfo.center < beforePlaceCenter - 0.002,
-        `sand centre ${((beforePlaceCenter - 0.09) * 1000).toFixed(2)} → ${((placedInfo.center - 0.09) * 1000).toFixed(2)} mm`,
+        'Placing a rock stamps a smooth ~8 mm depression, radius = footprint × 1.15',
+        placeDrop >= 0.0066 && placeDrop <= 0.0094,
+        `sand centre ${((beforePlaceCenter - 0.09) * 1000).toFixed(2)} → ${((placedInfo.center - 0.09) * 1000).toFixed(2)} mm (Δ ${(placeDrop * 1000).toFixed(2)} mm; radius ${(0.175 * 1.15).toFixed(3)} m)`,
       );
 
       // Drag the rock to a new spot on the sand.
-      const beforeMoveCenter = await page.evaluate(() => window.__zen.sand.getHeight(0.78, 0.08));
       const undoBeforeMove = placedInfo.undo;
       const fromPt = await worldPoint(rock.x, 0.17, rock.z);
       const toPt = await worldPoint(0.78, 0.09, 0.08);
@@ -591,19 +640,19 @@ async function main() {
       const movedInfo = await page.evaluate(() => ({
         objects: window.__zen.getObjects(),
         selected: window.__zen.getSelectedId(),
-        afterCenter: window.__zen.sand.getHeight(0.78, 0.08),
         undo: window.__zen.sand.undoDepth,
       }));
       const movedRock = movedInfo.objects[0];
+      const movedCenterRel = movedRock ? await page.evaluate(([x, z]) => window.__zen.sand.getHeight(x, z) - 0.09, [movedRock.x, movedRock.z]) : 0;
       check(
         'Dragging an object moves it on the tray and keeps it selected',
         !!movedRock && Math.hypot(movedRock.x - rock.x, movedRock.z - rock.z) > 0.2 && movedInfo.selected === rock.id,
         `moved (${rock.x}, ${rock.z}) → (${movedRock?.x}, ${movedRock?.z})`,
       );
       check(
-        'Moving an object stamps a fresh depression at its new resting place',
-        movedInfo.afterCenter < beforeMoveCenter - 0.002 && movedInfo.undo === undoBeforeMove + 1,
-        `centre ${((beforeMoveCenter - 0.09) * 1000).toFixed(2)} → ${((movedInfo.afterCenter - 0.09) * 1000).toFixed(2)} mm, undo +${movedInfo.undo - undoBeforeMove}`,
+        'Moving an object stamps a fresh ~8 mm depression at its new resting place',
+        movedCenterRel <= -0.006 && movedCenterRel >= -0.0105 && movedInfo.undo === undoBeforeMove + 1,
+        `sand under rock centre ${(movedCenterRel * 1000).toFixed(2)} mm after move, undo +${movedInfo.undo - undoBeforeMove}`,
       );
 
       // Wheel over the selected object rotates it instead of zooming the camera.
@@ -1228,6 +1277,156 @@ async function main() {
       check('Muting fades the ambience out and returns the toggle to OFF', audioOff.audio.enabled === false && audioOff.text === 'Sound off' && audioOff.pressed === 'false');
 
       check('No console errors after perf, audio and HUD checks', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
+    }
+
+    // ── 9. Iteration-2 fixes (video review): stamp cap/preview, selected panel ──
+    if (PHASE >= 7) {
+      section('Iteration-2 fixes — Pattern Stamp cap + preview, Build panel with selection');
+
+      await cleanFlat();
+      await page.keyboard.press('6');
+      await setRange('#brush-size', 150);
+      await page.waitForTimeout(100);
+      const capInfo = await page.evaluate(() => window.__zen.getBrushInfo());
+      const patternPt = await worldPoint(0.2, 0.09, -0.1);
+      await page.mouse.move(patternPt.x, patternPt.y);
+      await page.waitForTimeout(120);
+      const ringInfo = await page.evaluate(() => {
+        const ring = window.__zen.scene.getObjectByName('brush-ring');
+        const tool = window.__zen.getTool();
+        window.__patternBefore = Float32Array.from(window.__zen.sand.offsets);
+        return { visible: !!ring && ring.visible, radius: ring ? Number(ring.scale.x.toFixed(4)) : 0, tool };
+      });
+      check(
+        'Pattern Stamp radius is capped at 0.45 m at 150% width',
+        capInfo.tool === 'pattern' && Math.abs(capInfo.radius - 0.45) < 1e-6,
+        `radius ${capInfo.radius} m (cap 0.45 m)`,
+      );
+      check(
+        'Preview circle matches the stamped radius (outer edge = stamp radius)',
+        ringInfo.visible && ringInfo.tool === 'pattern' && Math.abs(ringInfo.radius - capInfo.radius) < 0.002,
+        `ring radius ${ringInfo.radius} m vs stamp radius ${capInfo.radius} m`,
+      );
+      await page.mouse.click(patternPt.x, patternPt.y);
+      await page.waitForTimeout(220);
+      const stampProbe = await page.evaluate(() => {
+        const s = window.__zen.sand;
+        const before = window.__patternBefore;
+        delete window.__patternBefore;
+        const cx = 0.2;
+        const cz = -0.1;
+        const dx = 3.0 / 255;
+        const dz = 2.0 / 255;
+        let maxDist = 0;
+        let changed = 0;
+        for (let iz = 0; iz < 256; iz++) {
+          for (let ix = 0; ix < 256; ix++) {
+            const i = iz * 256 + ix;
+            if (Math.abs(s.offsets[i] - before[i]) > 1e-6) {
+              changed++;
+              maxDist = Math.max(maxDist, Math.hypot(-1.5 + ix * dx - cx, -1.0 + iz * dz - cz));
+            }
+          }
+        }
+        return { maxDist, changed };
+      });
+      check(
+        'Actual stamped area stays inside the preview circle and fills it',
+        stampProbe.changed > 500 && stampProbe.maxDist <= 0.45 + 0.008 && stampProbe.maxDist >= 0.42,
+        `furthest carved sample ${stampProbe.maxDist.toFixed(3)} m from centre (${stampProbe.changed} samples), preview radius 0.450 m`,
+      );
+      await setRange('#brush-size', 100);
+      await cleanFlat();
+
+      // Build Mode panel with an object selected: one scrollable column, no overlap, no clipped/ellipsis labels.
+      await page.click('#mode-build');
+      await page.waitForTimeout(160);
+      await page.evaluate(() => {
+        for (const o of window.__zen.getObjects()) window.__zen.removeObject(o.id);
+        window.__zen.armObject(null);
+        window.__zen.selectObject(null);
+      });
+      const panelFixture = await page.evaluate(() => {
+        const ids = [];
+        for (const [type, x, z, rot] of [
+          ['rock-round-large', -0.85, -0.25, 0.3],
+          ['pine-bonsai', 0.45, -0.45, 0.2],
+          ['stone-lantern', 1.0, -0.4, 0.2],
+          ['water-basin', 0.9, 0.25, 0.0],
+        ]) {
+          const p = window.__zen.placeObject(type, x, z, rot);
+          ids.push(p ? p.id : null);
+        }
+        return ids;
+      });
+      await page.evaluate((id) => window.__zen.selectObject(id), panelFixture[0]);
+      await page.waitForTimeout(260);
+      await page.screenshot({ path: path.join(ROOT, 'screenshots', 'iter2-build-selected.png') });
+      const panelLayout = await page.evaluate(() => {
+        const panel = document.getElementById('right-panel');
+        const inspector = document.getElementById('object-inspector');
+        const library = document.getElementById('object-library');
+        const build = document.getElementById('build-section');
+        const pr = panel.getBoundingClientRect();
+        const ir = inspector.getBoundingClientRect();
+        const lr = library.getBoundingClientRect();
+        const br = build.getBoundingClientRect();
+        const labelIssues = [];
+        let cards = 0;
+        document.querySelectorAll('#object-library .lib-card').forEach((card) => {
+          cards++;
+          const cr = card.getBoundingClientRect();
+          if (cr.right > pr.right + 1 || cr.left < pr.left - 1) labelIssues.push(`card ${card.getAttribute('data-object-id')} outside panel`);
+          card.querySelectorAll('.lib-name, .lib-size').forEach((el) => {
+            const cs = getComputedStyle(el);
+            if (el.scrollWidth > el.clientWidth + 1) labelIssues.push(`${el.textContent}: scrollWidth ${el.scrollWidth} > ${el.clientWidth}`);
+            if (el.getClientRects().length === 0) labelIssues.push(`${el.textContent}: not rendered`);
+            if (cs.textOverflow === 'ellipsis') labelIssues.push(`${el.textContent}: ellipsis`);
+          });
+        });
+        return {
+          inspectorVisible: !inspector.hidden && inspector.offsetParent !== null,
+          inspectorName: document.getElementById('object-inspector-name')?.textContent,
+          inspectorInsidePanel: ir.left >= pr.left - 1 && ir.right <= pr.right + 1,
+          inspectorInView: ir.top >= pr.top - 1 && ir.bottom <= pr.bottom + 1,
+          noStackOverlap: ir.bottom <= lr.top + 1 && lr.top >= br.top,
+          order: ir.top < lr.top,
+          panelOverflowY: getComputedStyle(panel).overflowY,
+          libraryOverflowY: getComputedStyle(library).overflowY,
+          cards,
+          labelIssues,
+          inspectorH: Math.round(ir.height),
+          buildFirst: panel.firstElementChild === build,
+        };
+      });
+      check(
+        'Build panel with a selected object: inspector stacks alone in the single scrollable column',
+        panelLayout.inspectorVisible &&
+          panelLayout.inspectorName === 'Round Rock L' &&
+          panelLayout.inspectorInsidePanel &&
+          panelLayout.inspectorInView &&
+          panelLayout.noStackOverlap &&
+          panelLayout.order &&
+          panelLayout.buildFirst &&
+          ['auto', 'scroll'].includes(panelLayout.panelOverflowY) &&
+          !['auto', 'scroll'].includes(panelLayout.libraryOverflowY),
+        `inspector "${panelLayout.inspectorName}" ${panelLayout.inspectorH}px high, fully in view; panel overflow-y ${panelLayout.panelOverflowY}; library ${panelLayout.libraryOverflowY}`,
+      );
+      check(
+        'All 17 library labels render in full (no ellipsis, clipping or horizontal overflow)',
+        panelLayout.cards === 17 && panelLayout.labelIssues.length === 0,
+        panelLayout.labelIssues.length ? panelLayout.labelIssues.slice(0, 4).join(' | ') : '17 cards, names + sizes fully visible',
+      );
+      await page.evaluate(() => {
+        for (const o of window.__zen.getObjects()) window.__zen.removeObject(o.id);
+        window.__zen.selectObject(null);
+        window.__zen.armObject(null);
+      });
+      await cleanFlat();
+      await page.click('#mode-rake');
+      await page.keyboard.press('1');
+      await page.waitForTimeout(160);
+      check('No console errors after Iteration-2 checks', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
     }
 
     // ── further phases get appended below as the app grows ──────────────

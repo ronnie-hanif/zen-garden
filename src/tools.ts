@@ -105,17 +105,24 @@ export function stampSpacingFor(tool: ToolId, settings: BrushSettings): number {
   }
 }
 
+/** Pattern stamps are capped at 0.45 m radius; the brush preview ring uses this exact radius. */
+export const PATTERN_MAX_RADIUS = 0.45;
+/** Object footprint depression: ~8 mm deep, radius = footprint × 1.15 (Iteration-2 spec). */
+export const OBJECT_DEPRESSION_DEPTH = 0.008;
+export const OBJECT_DEPRESSION_RADIUS_FACTOR = 1.15;
+/** Mound stamp: tuned so one drag at 100% width raises a ~2 cm smooth hill. */
+export const MOUND_STAMP_DEPTH = 0.0035;
+
 /**
  * Sand depression pressed in around an object's footprint: a smooth bowl with a
  * low displaced rim (BrushStamp mode 'groove', pattern 'basin'). Used by Build
- * Mode on placement and after a move drag.
+ * Mode on placement and after a move drag. Radius = footprint × 1.15 m, depth ≈ 8 mm.
  */
 export function createObjectDepression(footprintRadius: number, strength = 1): BrushStamp {
-  const footprint = clamp(footprintRadius, 0.05, 0.55);
-  const depth = clamp(0.0037 + footprint * 0.031, 0.0045, 0.0145) * clamp(strength, 0.2, 1.5);
+  const footprint = clamp(footprintRadius, 0.04, 0.8);
   return {
-    radius: clamp(footprint * 1.42 + 0.018, 0.07, 0.8),
-    depth,
+    radius: footprint * OBJECT_DEPRESSION_RADIUS_FACTOR,
+    depth: OBJECT_DEPRESSION_DEPTH * clamp(strength, 0.1, 1.5),
     mode: 'groove',
     pattern: 'basin',
     angle: 0,
@@ -150,10 +157,10 @@ export function createBrushStamp(tool: ToolId, angle: number, settings: BrushSet
       return { radius, depth: 0.0074, spacing: clamp(0.0112 * w, 0.006, 0.02), angle, mode: 'line' };
     }
     case 'mound': {
-      return { radius: clamp(0.16 * w, 0.1, 0.3), depth: 0.0018, mode: 'raise', angle };
+      return { radius: clamp(0.16 * w, 0.1, 0.3), depth: MOUND_STAMP_DEPTH, mode: 'raise', angle };
     }
     case 'pattern': {
-      const radius = clamp(0.27 * w, 0.19, 0.36);
+      const radius = clamp(0.3 * w, 0.2, PATTERN_MAX_RADIUS);
       return {
         radius,
         depth: 0.0055,

@@ -212,6 +212,92 @@ export function createSandTextures(): SandTextures {
   };
 }
 
+/**
+ * Irregular alpha mask for moss cushions (alphaMap + alphaTest). Opaque core with a
+ * ragged, torn fringe that combines with the geometry outline for a soft organic edge.
+ * UVs 0..1 across each cushion; grayscale in all channels.
+ */
+export function createMossAlphaTexture(seed = 11): THREE.CanvasTexture {
+  const W = 256;
+  const H = 256;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W - 0.5;
+      const v = (y + 0.5) / H - 0.5;
+      const r = Math.hypot(u, v) * 2;
+      const theta = Math.atan2(v, u);
+      const n = tileFbm(x / W, y / H, 4, 4, seed + 19);
+      const n2 = tileFbm(x / W, y / H, 9, 3, seed + 53);
+      // Ragged edge radius + a few torn notches; never reaches the UV border.
+      const edge = 0.9 + 0.075 * (n - 0.5) * 2 + 0.035 * Math.sin(theta * 9 + seed) + 0.02 * (n2 - 0.5) * 2;
+      let mask = smoothstep(edge + 0.035, edge - 0.045, r);
+      // Fine lace holes near the fringe.
+      if (r > edge - 0.2) mask *= 1 - smoothstep(0.62, 0.8, n2) * 0.75 * smoothstep(edge - 0.22, edge, r);
+      const g = Math.round(clamp01(mask) * 255);
+      const p = (y * W + x) * 4;
+      img.data[p] = g;
+      img.data[p + 1] = g;
+      img.data[p + 2] = g;
+      img.data[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return finishTexture(canvas, { wrap: false, repeat: [1, 1] });
+}
+
+/**
+ * Large ground-clearing texture: a soft clearing around the tray that falls off
+ * radially into the surrounding ground/backdrop colour (no hard plane edge in Low Angle).
+ * Mapped once over the ground plane (clamp to edge).
+ */
+export function createGroundClearingTexture(inner: string, mid: string, outer: string, seed = 23): THREE.CanvasTexture {
+  const W = 512;
+  const H = 512;
+  const [canvas, ctx] = makeCanvas(W, H);
+  const img = ctx.createImageData(W, H);
+  const ci = hexToRgb(inner);
+  const cm = hexToRgb(mid);
+  const co = hexToRgb(outer);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / W;
+      const v = y / H;
+      const r = Math.hypot(u - 0.5, v - 0.5) * 2; // 0 centre, 1 mid-edge, >1 corners
+      const t1 = smoothstep(0.1, 0.34, r);
+      const t2 = smoothstep(0.36, 0.78, r);
+      const n = tileFbm(u, v, 5, 4, seed);
+      const fine = tileFbm(u, v, 22, 3, seed + 41);
+      // Subtle mossy/earth mottling, stronger in the outer ground than under the tray.
+      const mott = 1 + (n - 0.5) * (0.1 + 0.14 * t2) + (fine - 0.5) * 0.07;
+      let k = 0;
+      if (t2 <= 0) k = t1;
+      else k = 1 + t2; // 0=inner, 1=mid, 2=outer
+      let r0 = ci[0];
+      let g0 = ci[1];
+      let b0 = ci[2];
+      if (k <= 1) {
+        r0 = lerp(ci[0], cm[0], k);
+        g0 = lerp(ci[1], cm[1], k);
+        b0 = lerp(ci[2], cm[2], k);
+      } else {
+        const t = clamp01(k - 1);
+        r0 = lerp(cm[0], co[0], t);
+        g0 = lerp(cm[1], co[1], t);
+        b0 = lerp(cm[2], co[2], t);
+      }
+      const p = (y * W + x) * 4;
+      img.data[p] = Math.max(0, Math.min(255, r0 * mott));
+      img.data[p + 1] = Math.max(0, Math.min(255, g0 * mott));
+      img.data[p + 2] = Math.max(0, Math.min(255, b0 * mott));
+      img.data[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return finishTexture(canvas, { srgb: true, wrap: false, repeat: [1, 1] });
+}
+
 /** Concentric ripple normal map for the water basin (still water with a hint of movement). */
 export function createWaterNormalTexture(): THREE.CanvasTexture {
   const W = 128;

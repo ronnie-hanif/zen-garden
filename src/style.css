@@ -410,7 +410,13 @@ input:focus-visible {
 .right-panel {
   right: 18px;
   width: 274px;
+  display: flex;
+  flex-direction: column;
   animation: panel-in-right 0.28s ease both;
+}
+
+.right-panel > .panel-section {
+  flex: 0 0 auto;
 }
 
 @keyframes panel-in-left {
@@ -544,9 +550,9 @@ input:focus-visible {
   margin-top: 1px;
   font-size: 10px;
   color: var(--ink-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .tool-hotkey {
@@ -895,25 +901,15 @@ input[type='range']::-moz-range-thumb {
   color: var(--ink-dim);
 }
 
+/* One scrollable column: the right panel itself scrolls — the library never becomes a nested scroller. */
 .object-library {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 252px;
-  overflow-y: auto;
-  padding-right: 4px;
-  margin-right: -4px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(236, 229, 216, 0.2) transparent;
-}
-
-.object-library::-webkit-scrollbar {
-  width: 5px;
-}
-
-.object-library::-webkit-scrollbar-thumb {
-  background: rgba(236, 229, 216, 0.18);
-  border-radius: 999px;
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+  margin-right: 0;
 }
 
 .lib-group-title {
@@ -933,10 +929,10 @@ input[type='range']::-moz-range-thumb {
 
 .lib-card {
   display: flex;
-  align-items: center;
-  gap: 7px;
+  align-items: flex-start;
+  gap: 6px;
   min-width: 0;
-  padding: 6px 7px;
+  padding: 7px 6px;
   border-radius: 9px;
   border: 1px solid var(--line);
   background: rgba(236, 229, 216, 0.028);
@@ -960,11 +956,11 @@ input[type='range']::-moz-range-thumb {
 }
 
 .lib-swatch {
-  flex: 0 0 25px;
+  flex: 0 0 23px;
   display: grid;
   place-items: center;
-  width: 25px;
-  height: 25px;
+  width: 23px;
+  height: 23px;
   border-radius: 7px;
   background: rgba(0, 0, 0, 0.22);
   color: var(--sand);
@@ -985,22 +981,23 @@ input[type='range']::-moz-range-thumb {
   min-width: 0;
 }
 
+/* No truncation: labels fit or wrap onto a second line; cards grow with their content. */
 .lib-name {
   font-size: 10.5px;
   font-weight: 500;
-  line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.2;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: break-word;
 }
 
 .lib-size {
   font-size: 9px;
   color: var(--ink-dim);
   line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: break-word;
 }
 
 .lib-card.active .lib-size {
@@ -1008,7 +1005,8 @@ input[type='range']::-moz-range-thumb {
 }
 
 .object-inspector {
-  margin-top: 11px;
+  margin-top: 0;
+  margin-bottom: 12px;
   padding: 10px;
   border-radius: 11px;
   border: 1px solid rgba(217, 201, 163, 0.28);

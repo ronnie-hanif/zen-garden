@@ -585,18 +585,21 @@ async function boot(): Promise<void> {
   paintRange(brushSizeInput);
 
   // ── Brush cursor ring ──────────────────────────────────────────────────
+  // Thin outline at exactly the stamp radius (outer edge = 1.0 × radius), so the preview circle
+  // matches the actual stamped disc for every tool, including capped Pattern Stamps.
   const brushRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.9, 1.0, 64),
+    new THREE.RingGeometry(0.965, 1.0, 72),
     new THREE.MeshBasicMaterial({
-      color: '#f6ecd2',
+      color: '#f8ecdf',
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.68,
       depthTest: false,
       depthWrite: false,
       toneMapped: false,
       side: THREE.DoubleSide,
     }),
   );
+  brushRing.name = 'brush-ring';
   brushRing.rotation.x = -Math.PI / 2;
   brushRing.renderOrder = 20;
   brushRing.visible = false;

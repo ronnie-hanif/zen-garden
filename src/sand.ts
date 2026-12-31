@@ -422,14 +422,16 @@ export class SandField {
           mask = smoothstep(1.0, 0.84, u);
         } else if (pattern === 'basin') {
           // Smooth bowl with a low displaced rim — used for object footprints.
+          // Blend factor is 1 inside the basin so the centre drops by the full stamp depth (~8 mm).
           const bowl = Math.pow(1 - u * u, 1.7);
-          const rim = 0.5 * Math.exp(-Math.pow((u - 0.88) / 0.1, 2));
+          const rim = 0.38 * Math.exp(-Math.pow((u - 0.88) / 0.1, 2));
           target = depthClamped * (-bowl + rim);
           mask = smoothstep(1.0, 0.9, u);
         } else {
           continue;
         }
-        const next = clamp(cur + (target - cur) * 0.86 * mask, SAND_MIN_OFFSET, SAND_MAX_OFFSET);
+        const blend = pattern === 'basin' ? mask : 0.86 * mask;
+        const next = clamp(cur + (target - cur) * blend, SAND_MIN_OFFSET, SAND_MAX_OFFSET);
         if (next !== cur) {
           this.offsets[idx] = next;
           changed = true;

@@ -289,3 +289,22 @@ npm run selftest   # 94-check headless gate (uses dist/, so build first)
 npm run preview    # serve dist/ on port 4173
 ```
 Force WebGL with `/?renderer=webgl`. Controls, save format, object dimensions and project layout are documented in `README.md`. Evidence screenshots live in `screenshots/` (gitignored); regenerate with `node scripts/realism-shots.mjs`.
+
+---
+
+## Iteration 2 - detail & build-panel fixes (completed prior session, verified and logged this session)
+
+**Delivered**
+- **Rock and moss detail**: 9 distinct rock materials (per-rock hue/roughness/normal strength), per-rock procedural moss coverage and warm/cool vertex tint; new `createMossAlphaTexture` gives moss cushions a torn irregular fringe (`alphaMap` + `alphaTest`), two-tone vertex colour.
+- **Sand spec alignment**: object footprint depression is now a smooth groove basin ~8 mm deep with radius = footprint x 1.15 and a low rim (blend factor 1.0 inside the basin); mound drag tuned to raise a ~2 cm smooth hill at 100% width; pattern stamp radius capped at 0.45 m.
+- **Brush preview ring**: thin outline at exactly 1.0 x stamp radius (matches real stamped disc for every tool including capped Pattern Stamps).
+- **Build panel**: Object Library and inspector live in one scrollable right-panel column, inspector directly under the heading, library follows; no nested scroller, no truncated labels.
+- **Selftest expanded 94 -> 100 checks** (mound height, object depression geometry, pattern cap + preview match, build panel layout, full label visibility, zero console errors).
+- **New agent rules adopted** in `AGENTS.md`: `@strata-coder` (Strata Qwen4) delegation is mandatory, 2-6 logged delegations per phase, main agent owns architecture/integration/verification.
+
+**Delegations (this session)**
+- None: Iteration-2 code was produced before the new delegation rule; this session only re-ran the gate (`npm run build` PASS, `npm run selftest` PASS 100/100) and committed it.
+
+**Gate**
+- `npm run build` - PASS.
+- `npm run selftest` - PASS, 100/100 checks.

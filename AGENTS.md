@@ -11,10 +11,45 @@ Stack: Vite + TypeScript (strict) + Three.js (latest stable). Renderer is Three.
 
 ## Agent setup (hybrid — read this first)
 - Main agent: DeepSeek V4.1 Flash (OpenCode Go, Build mode). You own architecture, integration, and all final merged code.
-- Strata subagents: MAX 2 AT A TIME, delegated-only, for checkable grunt work — boilerplate, one isolated module, build fixes, read-only review. Never delegate design decisions, never run 2 subagents on the same file, and verify every subagent result yourself (build + read the diff) before accepting it.
+- Strata subagents: MAX 2 AT A TIME. The `@strata-coder` subagent is defined in `.opencode/agent/strata-coder.md` (local Strata Qwen4) — it EXISTS, use it. Delegation is MANDATORY, not optional: in every phase, delegate at least 2 suitable tasks to @strata-coder (boilerplate, one isolated module, build-error fixes, read-only review, screenshot/rubric scoring passes). Doing all the work yourself because it feels faster is a rule violation. Never delegate design decisions, never run 2 subagents on the same file, and verify every subagent result yourself (build + read the diff) before accepting it. Log every delegation in `LOOP.md` (task given, result, verified yes/no); a phase with zero logged delegations is not complete.
 - Never ask questions. The question tool is denied by config. Make the reasonable choice, log it in `LOOP.md` under DECISIONS, keep going.
 - Do not use 100% of the machine: no parallel builds, no parallel subagent builds.
 - Log every phase, decision, gate result and realism score in `LOOP.md`. A session that ends without updating `LOOP.md` did not finish properly.
+
+## Local model constraints (@strata-coder — Strata Qwen4-35B-A3B Compact, local, $0 Go allowance)
+The local model is the default worker for suitable tasks; the main (Go) model is the architect, integrator and verifier. These rules decide who does what — they are not advice, they are gates.
+
+### Delegate to @strata-coder (local CAN and SHOULD do these)
+- Single-file implementation against a written contract in this file (a tool, an object factory, a lighting preset, a save helper).
+- Boilerplate and scaffolding that follows an existing pattern in the codebase.
+- Mechanical refactors: renames, moves, extracting a helper, applying the same change in several places.
+- Build-error fixes where the full error text is included in the task.
+- HUD/CSS styling iterations against a stated visual spec.
+- Read-only work: code review against a contract, verification passes, searching/summarising the codebase, drafting README/docs.
+- Writing or extending selftests for behaviour that already exists.
+
+### Never delegate (main model only)
+- Architecture, design decisions, and any change to the exported contracts in this file.
+- Multi-file debugging where the root cause is unknown (the local model's weakness is whole-system reasoning, not typing).
+- Final integration and merging of any subagent output.
+- Save-schema (`GardenSave`) changes or migrations.
+- Accepting its own work: a subagent never verifies a change it made itself.
+
+### How every delegation must be shaped
+- TASK PACKET, no packet = no delegation. Every task given to @strata-coder includes: (1) one objective, (2) the exact files in scope — exclusive, no other subagent touches them concurrently, (3) the contract/signatures to honour, (4) the acceptance check (`npm run build` + `npm run selftest`), (5) what NOT to touch.
+- One objective per task, sized to roughly one file or ~150 lines of output. Split bigger work; do not hand the local model a whole phase.
+- Give it the relevant file contents/contract in the packet — do not make it re-derive context from the whole repo.
+
+### Limits
+- MAX 2 subagents at a time, and only ONE writing code at a time (the second may only do read-only work concurrently). Never 2 writers, never 2 subagents on the same file.
+- MAX 6 delegations per phase. At least 2 per phase (see Agent setup) — a phase outside 2–6 logged delegations needs a reason logged in `LOOP.md`.
+- Resource cap: this machine has 16 GB RAM and the local model pages under load — no parallel builds, no subagent build running while the main agent builds.
+
+### Verification and failure
+- The main agent verifies EVERY subagent result itself: read the diff, run `npm run build` + `npm run selftest`. Unverified subagent output is not done.
+- Retry budget: if a subagent task fails verification twice, the main agent does it itself and logs the failure. No third retry, no delegation loops.
+- Fallback: if the Strata server is down or @strata-coder errors twice in a session, proceed main-only for that phase, log `LOCAL UNAVAILABLE` in `LOOP.md`, and flag it in the phase report. Never silently substitute a built-in (Go) subagent and call it Strata.
+- Self-done exception: if the main agent does a task from the CAN list itself, it logs why (`SELF-DONE: <reason>`) in `LOOP.md`. Exceptions are allowed; invisible ones are not.
 
 ## File map and contracts (create these in Phase 0–1; do NOT break the signatures after)
 - `src/main.ts` — scene, camera, renderer wiring (WebGPU first, WebGL fallback, renderer name shown in HUD), lights, main loop. Owns mode switching (Rake / Build) and wires the modules below together. HUD elements are grabbed by id from `index.html`; reuse those ids, do not rename them.
@@ -94,6 +129,15 @@ Stack: Vite + TypeScript (strict) + Three.js (latest stable). Renderer is Three.
 "Photoreal" here means, in screenshots: individual sand grain visible up close, rake grooves with real depth shading and soft ridge highlights, PBR stone with roughness variation, soft contact shadows under every object, no flat/unlit surfaces, no visible heightfield grid.
 - In Phase 5 only: screenshot Top-Down and Low Angle, score 1–5 each on sand grain, groove depth, stone PBR, shadow softness, overall mood. Log every score in `LOOP.md`.
 - STOP when the average is >= 4/5 OR after 8 realism loops, whichever comes first. Report final scores honestly — never claim a 5 you did not reach. No open-ended "iterate until photoreal" loops.
+
+## ETHEREAL DIRECTION (player order, Dec 31, 2026 — overrides the Art Spec where they conflict)
+Reference frames: `docs/concepts/` (3 Gemini frames: rake close-up with mossy rock and cherry blossom; courtyard garden top-down; dusk lantern build view). They are DIRECTION, not literal targets — see Canon below.
+- The point of this app is de-stressing. It is a literal sandbox: tactile sand, slow input, no pressure. Every visual and UI decision is judged by "does this lower the player's shoulders?"
+- Ethereal look, defined measurably: soft diffused light with gentle bloom on highlights only; a light haze / depth falloff so edges dissolve instead of ending; drifting particles (petals, dust motes, dusk fireflies by preset) moving slowly, never faster than a falling leaf; pastel-leaning palette (blossom pink `#e8b4c4`, soft sage, warm cream sand) over the earth tones; long soft shadows; nothing in the scene is pure black or pure white.
+- The tray must sit IN a world, not a void: a surrounding ground plane and a soft backdrop (distant garden silhouettes / gradient sky by lighting preset) so Low Angle never shows the tray floating in darkness. A cherry-blossom or pine branch overhanging one corner of the frame (procedural, low-poly is fine) casts dappled shade.
+- Canon: the sandbox TRAY and its mechanics stay exactly as specced — do NOT rebuild this into a full walkable courtyard (frames 2–3 show courtyards; that is their mood, not their layout). Frame 1 (rake close-up) is the primary target for sand, rock and moss materials. Floating sky lanterns in frame 3 are mood only — out of scope as objects. The frosted-glass UI language in frames 2–3 (soft translucent panels, rounded, minimal) IS canon for HUD styling.
+- De-stress rules: UI fades to near-invisible after 3 s of no UI interaction ("Zen Mode", any key/mouse to the UI brings it back); no sudden sounds, no flashing, no red anywhere in the UI; tool strokes have a soft sand sound (procedural WebAudio, very low volume) when sound is on; camera moves are damped/slowed — no snapping.
+- New realism-rubric line: score "ethereal mood" (haze, bloom restraint, particle drift, palette softness) 1–5 alongside the existing five lines in Phase 5. The gate average now covers six lines.
 
 ## Browser automation
 Use `agent-browser` for browser automation and visual checks. Before the first use in a session, run `agent-browser skills get core` and follow it. Prefer agent-browser screenshots for visual/realism scoring.

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   createBambooTextures,
+  createMossAlphaTexture,
   createMossTextures,
   createStoneTextures,
   createWaterNormalTexture,
@@ -58,6 +59,8 @@ interface Materials {
   cord: THREE.MeshStandardMaterial;
   water: THREE.MeshPhysicalMaterial;
   lantern: THREE.MeshStandardMaterial;
+  /** Nine distinct rock materials (one per shape/size) sharing the stone texture sets. */
+  rocks: Record<string, THREE.MeshStandardMaterial>;
 }
 
 let materialsCache: Materials | null = null;
@@ -79,6 +82,14 @@ function getMaterials(): Materials {
   if (materialsCache) return materialsCache;
 
   const mossTex = createMossTextures(11);
+  const mossAlpha = createMossAlphaTexture(11);
+  const mossMap = mossTex.map.clone();
+  const mossNormal = mossTex.normalMap.clone();
+  const mossRough = mossTex.roughnessMap.clone();
+  for (const t of [mossMap, mossNormal, mossRough]) {
+    t.repeat.set(2, 2);
+    t.needsUpdate = true;
+  }
   const woodTex = createWoodTextures(23);
   const bambooTex = createBambooTextures(41);
 
@@ -122,21 +133,26 @@ function getMaterials(): Materials {
     metalness: 0,
   });
 
-  materialsCache = {
+  const mats: Materials = {
     stoneA: stoneMaterial(3, 0.2),
     stoneB: stoneMaterial(17, 0.34),
     stoneDark: stoneMaterial(29, 0.28),
     stoneRoof: stoneMaterial(3, 0.3, THREE.DoubleSide),
     stoneBasin: stoneMaterial(17, 0.32, THREE.DoubleSide),
     moss: new THREE.MeshStandardMaterial({
-      map: mossTex.map,
-      normalMap: mossTex.normalMap,
-      normalScale: new THREE.Vector2(1.65, 1.65),
-      roughnessMap: mossTex.roughnessMap,
+      map: mossMap,
+      normalMap: mossNormal,
+      normalScale: new THREE.Vector2(1.7, 1.7),
+      roughnessMap: mossRough,
       roughness: 1,
       metalness: 0,
-      // Multiplies the #5f7a45–#74905a texture down into the specified olive range under key light.
-      color: '#cfd3bd',
+      // Two-tone green comes from geometry vertex colours; alphaMap + alphaTest gives the
+      // torn, irregular fringe (soft sage/olive palette per the Ethereal direction).
+      color: '#f7f3ea',
+      vertexColors: true,
+      alphaMap: mossAlpha,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
     }),
     foliage: new THREE.MeshStandardMaterial({
       map: mossTex.map,
@@ -201,8 +217,34 @@ function getMaterials(): Materials {
     cord: new THREE.MeshStandardMaterial({ color: '#352a20', roughness: 0.95, metalness: 0 }),
     water,
     lantern,
+    rocks: {},
   };
-  return materialsCache;
+
+  // Per-rock material variation: each of the 9 rocks clones a stone material with its own
+  // hue multiplier, roughness scalar and normal strength, so no two rocks share a flat look.
+  // (Textures are shared; geometry adds per-vertex tint + moss patches on top.)
+  const rockSpecs: Array<[string, THREE.MeshStandardMaterial, string, number, number]> = [
+    ['round-small', mats.stoneA, '#f2e8d8', 0.96, 1.36],
+    ['round-medium', mats.stoneB, '#dde8df', 1.03, 1.46],
+    ['round-large', mats.stoneDark, '#d9d5cb', 0.93, 1.5],
+    ['flat-small', mats.stoneDark, '#f0e2d2', 1.0, 1.4],
+    ['flat-medium', mats.stoneA, '#dadfd9', 0.95, 1.5],
+    ['flat-large', mats.stoneB, '#d3ded6', 1.05, 1.42],
+    ['jagged-small', mats.stoneB, '#f3e6d6', 0.97, 1.55],
+    ['jagged-medium', mats.stoneA, '#d9dce0', 1.02, 1.46],
+    ['jagged-large', mats.stoneDark, '#e4dcd0', 0.92, 1.52],
+  ];
+  for (const [key, base, color, roughness, normalStrength] of rockSpecs) {
+    const m = base.clone();
+    m.color.set(color);
+    m.roughness = roughness;
+    m.normalScale.set(normalStrength, normalStrength);
+    m.vertexColors = true;
+    mats.rocks[key] = m;
+  }
+
+  materialsCache = mats;
+  return mats;
 }
 
 /** Updates every stone lantern window's warm glow (driven by the active lighting preset). */
@@ -308,6 +350,15 @@ function icon(paths: string): string {
 
 const TAU = Math.PI * 2;
 
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 // ───────────────────────────── Rocks ─────────────────────────────
 
 type RockShape = 'round' | 'flat' | 'jagged';
@@ -321,13 +372,48 @@ function rockNoise(x: number, y: number, z: number, seed: number): number {
   );
 }
 
+interface RockLook {
+  seed: number;
+  /** 0..1 how much integrated moss grows on the upper faces (patchy, procedural). */
+  moss: number;
+  warm: [number, number, number];
+  cool: [number, number, number];
+}
+
+// Per-rock seeds, moss coverage and warm/cool tint pairs — every boulder is unique.
+const ROCK_LOOKS: Record<string, RockLook> = {
+  'round-small': { seed: 2.3, moss: 0.42, warm: [1.03, 0.97, 0.89], cool: [0.9, 0.93, 0.96] },
+  'round-medium': { seed: 5.1, moss: 0.68, warm: [1.0, 0.97, 0.9], cool: [0.87, 0.93, 0.9] },
+  'round-large': { seed: 8.4, moss: 0.92, warm: [0.98, 0.96, 0.9], cool: [0.85, 0.91, 0.84] },
+  'flat-small': { seed: 11.2, moss: 0.36, warm: [1.03, 0.95, 0.86], cool: [0.9, 0.91, 0.94] },
+  'flat-medium': { seed: 14.7, moss: 0.62, warm: [0.98, 0.96, 0.9], cool: [0.86, 0.92, 0.9] },
+  'flat-large': { seed: 17.9, moss: 0.86, warm: [0.97, 0.95, 0.88], cool: [0.84, 0.9, 0.86] },
+  'jagged-small': { seed: 21.3, moss: 0.26, warm: [1.0, 0.94, 0.86], cool: [0.9, 0.91, 0.94] },
+  'jagged-medium': { seed: 24.8, moss: 0.52, warm: [0.97, 0.95, 0.89], cool: [0.86, 0.9, 0.92] },
+  'jagged-large': { seed: 28.2, moss: 0.78, warm: [0.96, 0.94, 0.88], cool: [0.84, 0.89, 0.84] },
+};
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
 /**
  * Deformed icosphere normalized so its longest dimension is exactly `targetSize`
  * metres. Bottom is flattened and tucked `embed` metres below y=0 so the rock
  * sits in the sand rather than floating on it.
+ *
+ * Vertex colours add per-rock warm/cool hue variation, height AO, mineral flecks
+ * and patchy procedural moss on upper faces (integrated into the rock material,
+ * not a separate blob object).
  */
-function buildRockGeometry(shape: RockShape, targetSize: number): THREE.BufferGeometry {
-  const seed = shape === 'round' ? 1.7 : shape === 'flat' ? 4.2 : 8.6;
+function buildRockGeometry(
+  shape: RockShape,
+  targetSize: number,
+  seed: number,
+  mossAmount: number,
+  tintWarm: [number, number, number],
+  tintCool: [number, number, number],
+): THREE.BufferGeometry {
   // IcosahedronGeometry is non-indexed. Smooth boulders merge shared vertices first so
   // computeVertexNormals gives soft rounded shading; jagged rocks keep facets.
   const src = new THREE.IcosahedronGeometry(1, shape === 'jagged' ? 2 : 4);
@@ -376,10 +462,6 @@ function buildRockGeometry(shape: RockShape, targetSize: number): THREE.BufferGe
   for (let i = 0; i < pos.count; i++) {
     pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k);
   }
-  if (shape !== 'jagged') {
-    // Smooth boulders keep smooth normals; jagged rocks recompute after geometry becomes non-indexed.
-    geo.computeVertexNormals();
-  }
   geo.computeBoundingBox();
   const b2 = geo.boundingBox!;
   const embed = targetSize * 0.022;
@@ -387,6 +469,56 @@ function buildRockGeometry(shape: RockShape, targetSize: number): THREE.BufferGe
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   pos.needsUpdate = true;
+
+  // Smooth boulders keep smooth normals; jagged non-indexed geometry gets flat per-face normals.
+  geo.computeVertexNormals();
+  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const inv = 1 / targetSize;
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getX(i) * inv;
+    const v = pos.getY(i) * inv;
+    const w = pos.getZ(i) * inv;
+    const ny = normAttr.getY(i);
+    // Three octaves of shape-space noise: broad patches, medium mottling, fine flecks/moss tufts.
+    const n1 = 0.5 + 0.5 * rockNoise(u * 6.5 + seed * 0.37, v * 7.5, w * 6.5, seed * 0.7);
+    const n2 = 0.5 + 0.5 * rockNoise(u * 15.0, v * 13.0 + seed, w * 15.0, seed * 1.9);
+    const n3 = 0.5 + 0.5 * rockNoise(u * 31.0, v * 29.0, w * 31.0, seed * 2.7);
+    const hn = clamp((v + 0.06) / 0.62, 0, 1);
+
+    const tintMix = smoothstep(0.3, 0.75, n2);
+    let r = lerpNum(tintWarm[0], tintCool[0], tintMix);
+    let g = lerpNum(tintWarm[1], tintCool[1], tintMix);
+    let b = lerpNum(tintWarm[2], tintCool[2], tintMix);
+    // Grounded ambient occlusion: darker underside, lifted sun-facing tops.
+    const ao = 0.72 + 0.28 * smoothstep(0, 0.55, hn) + 0.05 * smoothstep(0.2, 0.9, ny);
+    r *= ao;
+    g *= ao;
+    b *= ao;
+    // Sparse pale mineral flecks.
+    const fleck = smoothstep(0.62, 0.86, n3) * 0.1;
+    r += fleck * 1.05;
+    g += fleck;
+    b += fleck * 0.95;
+
+    // Patchy moss lives on upward surfaces; favours noise patches and crevices.
+    const topness = smoothstep(0.02, 0.62, ny * 0.78 + hn * 0.32);
+    const patch = smoothstep(0.5 - mossAmount * 0.1, 0.68 - mossAmount * 0.04, n1 * 0.62 + n2 * 0.38);
+    const fineTufts = smoothstep(0.74, 0.88, n3) * topness * mossAmount * 0.3;
+    const moss = clamp(topness * patch * (0.5 + mossAmount * 1.05) + fineTufts, 0, 0.94);
+    const mTone = smoothstep(0.3, 0.7, n2 * 0.45 + n3 * 0.55);
+    const mr = lerpNum(0.48, 0.78, mTone);
+    const mg = lerpNum(0.9, 1.16, mTone);
+    const mb = lerpNum(0.38, 0.54, mTone);
+    r = lerpNum(r, mr, moss);
+    g = lerpNum(g, mg, moss);
+    b = lerpNum(b, mb, moss);
+
+    colors[i * 3] = clamp(r, 0.05, 1.35);
+    colors[i * 3 + 1] = clamp(g, 0.05, 1.35);
+    colors[i * 3 + 2] = clamp(b, 0.05, 1.35);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geo;
 }
 
@@ -406,18 +538,24 @@ const SHAPE_ICON: Record<RockShape, string> = {
 function createRock(shape: RockShape, size: keyof typeof ROCK_SIZES): THREE.Group {
   const mats = getMaterials();
   const spec = ROCK_SIZES[size];
+  const key = `${shape}-${size}`;
+  const look = ROCK_LOOKS[key];
   const group = new THREE.Group();
-  group.name = `rock-${shape}-${size}`;
+  group.name = `rock-${key}`;
   const inner = new THREE.Group();
   group.add(inner);
-  const mat = shape === 'round' ? mats.stoneA : shape === 'flat' ? mats.stoneDark : mats.stoneB;
-  const main = mesh(buildRockGeometry(shape, spec.size), mat, 'rock-body');
+  const mat = mats.rocks[key];
+  const main = mesh(buildRockGeometry(shape, spec.size, look.seed, look.moss, look.warm, look.cool), mat, 'rock-body');
   inner.add(main);
 
   // A small companion pebble dresses medium/large rocks without exceeding the footprint.
   if (size !== 'small') {
     const pebbleSize = spec.size * (shape === 'flat' ? 0.2 : 0.17);
-    const pebble = mesh(buildRockGeometry(shape === 'jagged' ? 'jagged' : 'round', pebbleSize), mat, 'rock-pebble');
+    const pebble = mesh(
+      buildRockGeometry(shape === 'jagged' ? 'jagged' : 'round', pebbleSize, look.seed + 0.73, look.moss * 0.45, look.warm, look.cool),
+      mat,
+      'rock-pebble',
+    );
     const angle = shape === 'round' ? 0.5 : shape === 'flat' ? 0.1 : 2.1;
     // Kept inside the declared footprint so collision and tray bounds remain truthful.
     const dist = Math.max(0.02, spec.footprint - pebbleSize * 0.52);
@@ -1094,7 +1232,7 @@ function rockDef(shape: RockShape, size: keyof typeof ROCK_SIZES): ObjectDef {
     minScale: 0.6,
     maxScale: 1.6,
     category: 'rocks',
-    sizeLabel: `${Math.round(s.size * 100)} cm`,
+    sizeLabel: `${s.label} · ${Math.round(s.size * 100)} cm`,
     footprint: s.footprint,
     depression: 1,
     icon: icon(SHAPE_ICON[shape]),
@@ -1123,7 +1261,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'stone',
     sizeLabel: '0.55 m tall',
     footprint: 0.2,
-    depression: 0.8,
+    depression: 1,
     icon: icon('<path d="M4 9l8-6 8 6"/><path d="M6.5 9h11"/><rect x="9" y="9" width="6" height="6"/><path d="M7 15h10l-1.5 5h-7z"/><path d="M12 3v-1"/>'),
   },
   {
@@ -1136,7 +1274,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'stone',
     sizeLabel: 'Ø 45 cm · 0.28 m',
     footprint: 0.24,
-    depression: 0.75,
+    depression: 1,
     icon: icon('<path d="M4 11h16c0 4.8-3.2 8-8 8s-8-3.2-8-8z"/><path d="M7.5 11c0-1.2 2-1.8 4.5-1.8s4.5.6 4.5 1.8"/><path d="M6 19.5h12"/>'),
   },
   {
@@ -1149,7 +1287,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'stone',
     sizeLabel: '0.90 m · peak 0.22 m',
     footprint: 0.48,
-    depression: 0.35,
+    depression: 1,
     icon: icon('<path d="M2.5 17c2.5-5 5.5-7.5 9.5-7.5s7 2.5 9.5 7.5"/><path d="M2.5 17h19"/><path d="M6 13.5h12M8 11.2h8"/>'),
   },
   {
@@ -1162,7 +1300,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'stone',
     sizeLabel: '3 × Ø 28 cm · 4 cm',
     footprint: 0.45,
-    depression: 0.5,
+    depression: 1,
     icon: icon('<ellipse cx="6.5" cy="14.5" rx="3.4" ry="2.2"/><ellipse cx="13" cy="9.5" rx="3.1" ry="2"/><ellipse cx="18.5" cy="15.5" rx="2.8" ry="1.9"/>'),
   },
 
@@ -1176,7 +1314,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'plants',
     sizeLabel: '0.70 m tall',
     footprint: 0.33,
-    depression: 0.7,
+    depression: 1,
     icon: icon('<path d="M12 21V9"/><path d="M12 13c-3.5 0-6-1.5-7-4"/><path d="M12 11c3.2 0 5.5-1.4 6.5-3.8"/><path d="M5 8.5c1-2.4 3.4-3.8 6.2-3.8 3 0 5.3 1.4 6.2 3.8-1.4 1.4-3.6 2.1-6.2 2.1s-4.8-.7-6.2-2.1z"/><path d="M8 4.5c.8-1.8 2.3-2.8 4-2.8s3.2 1 4 2.8"/>'),
   },
   {
@@ -1189,7 +1327,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'plants',
     sizeLabel: 'Ø 40 cm · 12 mm',
     footprint: 0.21,
-    depression: 0.15,
+    depression: 1,
     icon: icon('<path d="M4 15c0-4 3-7.5 8-7.5s8 3.5 8 7.5c0 2.2-2 3.8-4.8 3.8-1.6 0-2.4-.6-3.2-.6s-1.6.6-3.2.6C6 18.8 4 17.2 4 15z"/><circle cx="9" cy="12" r=".7" fill="currentColor"/><circle cx="14" cy="10.5" r=".7" fill="currentColor"/><circle cx="15.5" cy="14" r=".7" fill="currentColor"/>'),
   },
   {
@@ -1202,7 +1340,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'plants',
     sizeLabel: 'Ø 40 cm · 12 mm',
     footprint: 0.21,
-    depression: 0.15,
+    depression: 1,
     icon: icon('<path d="M3 14c0-2.8 2-5 4.8-5 1.8 0 3 1 3.8 2.2C12.8 9.6 14.6 8.4 17 8.6c2.6.2 4.2 2.4 4 5-.2 2.2-2.2 3.8-5 3.8-1.6 0-2.5-.5-3.4-.5s-2 .6-3.6.6C5 17.5 3 16.2 3 14z"/>'),
   },
 
@@ -1216,7 +1354,7 @@ export const OBJECT_LIBRARY: ObjectDef[] = [
     category: 'structures',
     sizeLabel: '1.0 m × 0.35 m',
     footprint: 0.52,
-    depression: 0.35,
+    depression: 1,
     icon: icon('<path d="M4 20V5M8.5 20V6M12 20V4.5M15.5 20V6M20 20V5"/><path d="M3 9h18M3 15h18"/>'),
   },
 ];
