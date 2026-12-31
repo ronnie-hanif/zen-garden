@@ -515,3 +515,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics:** pointer drag stroke relief **9.12 mm**; `undo()` -> **1.74 mm** (flat base texture roughness); `redo()` -> **9.12 mm** (identical); checksum after stroke `35868376`; 24 separate strokes -> 24 undos return to flat (1.74 mm) -> 24 redos restore peak relief **8.14 mm**. Requirement >= 20 steps exceeded. `startFps=96.0`, `idleFps=95.4`.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.5 FPS, raking 95.8 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M8 - PASS: Tool hotkeys 1-6 and tine-spacing slider adjust the brush
+- **TARGET (before code):** verify keys 1-6 select the six tools in order and the Tine spacing slider (18-56 mm) changes the produced rake stamp + label; fix only if off.
+- **Screenshot:** `screenshots/m8-hotkeys-panel.png` - left rake panel with hotkey badges 1-6, tool descriptions, Tine spacing 56 mm, Tool width 100%, Undo/Redo dimmed on flat sand, Reset Sand.
+- **Metrics:** keyboard presses 1..6 -> `["rake","round-rake","smooth","stick","mound","pattern"]`; spacing 18 -> `{spacing:0.018, radius:0.0764, tines:7}` label "18 mm"; spacing 56 -> `{spacing:0.056, radius:0.2377, tines:7}` label "56 mm". `startFps=95.6`, `idleFps=94.9`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.6 FPS). No code change needed.
+- **Verdict:** PASS.
