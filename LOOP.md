@@ -847,3 +847,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=94.5`, `idleFps=94.6`, `errors=[]`; particles `mode=fireflies`, `count=150`, `paused=false`, `maxFallSpeed=0.095`, `opacity=0.85`; sample over 0.7 s: `a=[1.770,0.387,0.088]` -> `b=[1.742,0.406,0.047]`, vertical speed 0.027 m/s / total 0.076 m/s (<= 0.24 m/s cap).
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 95.3 FPS, raking 95.1 FPS; zero console errors).
 - **Verdict:** PASS. No additional code change needed.
+
+### M24 - TARGET (written before checks/code)
+- **Loop:** M24 (Block C: particle speed cap + pause on Build selection).
+- **One check:** verify particles stay under the 0.24 m/s vertical speed cap and freeze while a Build Mode object is selected (`setPaused(mode === 'build' && selectedId !== null)`), then resume drift when deselected; fix only if paused drift is non-zero, resume fails, or speed exceeds cap.
+- **Measurable check:** loop-shot `particles-pause` JSON freeDist / pausedDist = 0 / resumedDist > 0 over 0.5 s windows; selftest particle max vertical speed <= 0.241 and pause/resume check; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M24 - PASS: Particle speed cap holds and drift pauses while a Build object is selected
+- **Visual reference:** measurement-only loop (no new visual state; same Noon dust cloud as `screenshots/m22-particles-dust.png`), screenshot comparison shows no visual regression.
+- **Metrics (loop-shot JSON):** `startFps=95.6`, `idleFps=94.6`, `errors=[]`; `particles-pause`: `info0={mode:dust,count:150,paused:false,maxFallSpeed:0.055,opacity:0.42}`, `freeDist=[-0.0084,0.002,-0.0181]` over 0.5 s, `pausedDist=[0,0,0]` (exact freeze), `resumedDist=[-0.0106,0.0003,-0.0197]` (drift resumes). Selftest: all presets max vertical speed **0.230 m/s** <= 0.24 cap; drift 0.0238 m in 0.42 s -> paused 0.000000 m -> resumed 0.0245 m.
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 94.8 FPS, raking 95.0 FPS; zero console errors).
+- **Verdict:** PASS. No additional code change needed.
