@@ -12,6 +12,7 @@
  * Lighting colours come from scene.userData.worldPalette / glow / sunPosition set by applyLighting().
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createSoftGlowTexture, mulberry32 } from './procedural';
 import type { LightingPreset } from './lighting';
 
@@ -36,27 +37,70 @@ export interface WorldDressing {
   group: THREE.Group;
 }
 
-function silhouetteMesh(
+/** Places a geometry in local silhouette space via a compose matrix. */
+function placeGeo(
   geo: THREE.BufferGeometry,
-  mat: THREE.Material,
   x: number,
   y: number,
   z: number,
-  sx = 1,
-  sy = 1,
-  sz = 1,
-): THREE.Mesh {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.scale.set(sx, sy, sz);
-  m.castShadow = false;
-  m.receiveShadow = false;
-  m.matrixAutoUpdate = false;
-  m.updateMatrix();
-  return m;
+  sx: number,
+  sy: number,
+  sz: number,
+  rotY = 0,
+): THREE.BufferGeometry {
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY),
+    new THREE.Vector3(sx, sy, sz),
+  );
+  geo.applyMatrix4(m);
+  return geo;
 }
 
-/** Builds one depth ring of garden silhouettes around the tray (deterministic). */
+/** Deformed rounded canopy sphere (indexed, smooth enough to read as billowing foliage). */
+function canopyGeo(radius: number, squash: number, seed: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 14, 10);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const n =
+      1 +
+      0.16 * Math.sin(x * 2.7 + y * 2.1 + seed) +
+      0.09 * Math.sin(z * 4.3 - x * 3.1 + seed * 1.7) +
+      0.05 * Math.sin(y * 6.1 + z * 5.3 + seed * 0.6);
+    p.setXYZ(i, x * n * radius, y * n * squash, z * n * radius);
+  }
+  p.needsUpdate = true;
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Displaced hill dome: stretched hemisphere with soft ridgeline variation. */
+function hillGeo(w: number, h: number, depth: number, seed: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const y = p.getY(i);
+    const z = p.getZ(i);
+    const ridge = 1 + 0.12 * Math.sin(x * 4.2 + seed) + 0.07 * Math.sin(z * 5.5 + seed * 1.9);
+    p.setXYZ(i, x * w * 0.5, y * h * ridge, z * depth);
+  }
+  p.needsUpdate = true;
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Builds one depth ring of richer garden silhouettes around the tray (deterministic).
+ * Every silhouette is merged into one indexed BufferGeometry (one draw call per item):
+ *  - displaced hills, some with a secondary ridge
+ *  - broadleaf / hedge masses: 4-6 overlapping deformed canopy spheres + a small trunk
+ *  - layered conifers: trunk + 4 stacked cone tiers tapering to a spire
+ *  - pagoda hint: base, two stacked upturned eaves and finial
+ */
 function buildSilhouetteLayer(
   material: THREE.MeshBasicMaterial,
   seed: number,
@@ -66,11 +110,19 @@ function buildSilhouetteLayer(
 ): THREE.Group {
   const rnd = mulberry32(seed);
   const group = new THREE.Group();
-  // Shared unit geometries so the whole backdrop stays a handful of buffers.
-  const dome = new THREE.SphereGeometry(1, 14, 9, 0, Math.PI * 2, 0, Math.PI / 2);
-  const cone = new THREE.ConeGeometry(1, 1, 9);
-  const blob = new THREE.IcosahedronGeometry(1, 1);
-  const roof = new THREE.ConeGeometry(1, 1, 6);
+  const addMerged = (x: number, z: number, parts: THREE.BufferGeometry[]): void => {
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((g) => g.dispose());
+    if (!merged) return;
+    const m = new THREE.Mesh(merged, material);
+    m.position.set(x, 0, z);
+    m.rotation.y = rnd() * Math.PI * 2;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    group.add(m);
+  };
 
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.34;
@@ -79,25 +131,68 @@ function buildSilhouetteLayer(
     const z = Math.sin(angle) * radius;
     const kind = rnd();
     if (kind < 0.36) {
-      // Low rounded hill — wide and soft, melts into the haze. `w` is the full width (m),
-      // the unit dome has radius 1 so it is scaled by half-width.
+      // Low ridged hill (6-11 m wide, 0.8-2.1 m tall), sometimes with a secondary ridge.
       const w = 6 + rnd() * 5;
       const h = 0.8 + rnd() * 1.3;
-      group.add(silhouetteMesh(dome, material, x, -0.05, z, w * 0.5, h, w * 0.4 * (0.7 + rnd() * 0.5)));
+      const depth = w * 0.4 * (0.7 + rnd() * 0.5);
+      const parts = [placeGeo(hillGeo(w, h, depth, seed + i * 11), 0, -0.05, 0, 1, 1, 1)];
+      if (rnd() < 0.55) {
+        const w2 = w * (0.45 + rnd() * 0.25);
+        const h2 = h * (0.55 + rnd() * 0.3);
+        parts.push(placeGeo(hillGeo(w2, h2, depth * 0.75, seed + i * 11 + 5), (rnd() - 0.5) * w * 0.8, -0.05, (rnd() - 0.5) * depth, 1, 1, 1));
+      }
+      addMerged(x, z, parts);
     } else if (kind < 0.62) {
-      // Hedge / broadleaf canopy mass (icosahedron radius 1 → ~s*1.2 m across).
+      // Broadleaf / hedge mass: 4-6 billowing canopy lobes + small trunk (2.5-4 m across).
       const s = 1.0 + rnd() * 1.3;
-      group.add(silhouetteMesh(blob, material, x, s * 0.7, z, s * 1.35, s, s * 1.15));
+      const parts: THREE.BufferGeometry[] = [];
+      parts.push(
+        placeGeo(
+          new THREE.CylinderGeometry(0.1 * s, 0.18 * s, s * 0.9, 8),
+          0,
+          s * 0.45,
+          0,
+          1,
+          1,
+          1,
+        ),
+      );
+      const lobes = 4 + Math.floor(rnd() * 3);
+      for (let k = 0; k < lobes; k++) {
+        const a = rnd() * Math.PI * 2;
+        const rr = (k === 0 ? 0 : 0.45 + rnd() * 0.6) * s;
+        const rad = (k === 0 ? 0.95 : 0.55 + rnd() * 0.45) * s;
+        const squash = rad * (0.72 + rnd() * 0.25);
+        const cy = s * (0.85 + rnd() * 0.55);
+        parts.push(placeGeo(canopyGeo(rad, squash, seed + i * 17 + k * 3), Math.cos(a) * rr, cy, Math.sin(a) * rr, 1, 1, 1));
+      }
+      addMerged(x, z, parts);
     } else if (kind < 0.9) {
-      // Tall conifer silhouette: 2.4-5.4 m tall, 0.55-1.1 m wide (cone scaled from unit geometry).
+      // Layered conifer: trunk + four stacked cone tiers (2.4-5.4 m tall, 0.55-1.1 m wide).
       const h = 2.4 + rnd() * 3.0;
       const w = 0.55 + rnd() * 0.55;
-      group.add(silhouetteMesh(cone, material, x, h * 0.5, z, w, h, w));
+      const parts: THREE.BufferGeometry[] = [
+        placeGeo(new THREE.CylinderGeometry(0.06 * w, 0.12 * w, h * 0.28, 7), 0, h * 0.14, 0, 1, 1, 1),
+      ];
+      const tiers = 4;
+      for (let k = 0; k < tiers; k++) {
+        const tierW = w * (1.0 - k * 0.19);
+        const tierH = h * 0.34;
+        const cy = h * (0.24 + k * 0.19) + tierH * 0.34;
+        parts.push(placeGeo(new THREE.ConeGeometry(1, 1, 12), 0, cy, 0, tierW, tierH, tierW));
+      }
+      addMerged(x, z, parts);
     } else {
-      // Far-off pavilion / pagoda-roof hint: a 1.2-2.2 m wide roof over a darker blob base.
+      // Pagoda hint: base, lower eave, upper body, upper eave and finial (1.2-2.2 m wide).
       const w = 1.2 + rnd() * 1.0;
-      group.add(silhouetteMesh(blob, material, x, w * 0.34, z, w * 0.72, w * 0.52, w * 0.72));
-      group.add(silhouetteMesh(roof, material, x, w * 0.92, z, w * 0.95, w * 0.46, w * 0.95));
+      const parts: THREE.BufferGeometry[] = [
+        placeGeo(new THREE.BoxGeometry(1, 1, 1), 0, w * 0.16, 0, w * 0.62, w * 0.32, w * 0.5),
+        placeGeo(new THREE.ConeGeometry(1, 1, 8), 0, w * 0.45, 0, w * 0.82, w * 0.3, w * 0.72),
+        placeGeo(new THREE.BoxGeometry(1, 1, 1), 0, w * 0.68, 0, w * 0.36, w * 0.24, w * 0.32),
+        placeGeo(new THREE.ConeGeometry(1, 1, 8), 0, w * 0.92, 0, w * 0.62, w * 0.26, w * 0.58),
+        placeGeo(new THREE.ConeGeometry(1, 1, 6), 0, w * 1.1, 0, w * 0.06, w * 0.18, w * 0.06),
+      ];
+      addMerged(x, z, parts);
     }
   }
   group.name = `silhouettes-${seed}`;
