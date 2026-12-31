@@ -617,11 +617,11 @@ if (SHOT === 'zen') {
   });
   await page.mouse.move(720, 450);
   await page.mouse.move(726, 456);
-  await page.waitForFunction(() => window.__zen.isZenIdle() && Number(getComputedStyle(document.querySelector('.topbar')).opacity) <= 0.16, null, { timeout: 12000 }).catch(() => {});
+  await page.waitForFunction(() => window.__zen.isZenIdle() && Number(getComputedStyle(document.querySelector('.topbar')).opacity) <= 0.16, null, { timeout: 12000 });
   await snap('zen-idle', undefined, false);
   await page.mouse.move(120, 34);
   await page.mouse.move(128, 36);
-  await page.waitForFunction(() => !window.__zen.isZenIdle() && Number(getComputedStyle(document.querySelector('.topbar')).opacity) >= 0.9, null, { timeout: 12000 }).catch(() => {});
+  await page.waitForFunction(() => !window.__zen.isZenIdle() && Number(getComputedStyle(document.querySelector('.topbar')).opacity) >= 0.9, null, { timeout: 12000 });
   await snap('zen-awake');
   out.zen = await page.evaluate(() => ({ idle: window.__zen.isZenIdle(), topbar: Number(getComputedStyle(document.querySelector('.topbar')).opacity), panel: Number(getComputedStyle(document.getElementById('right-panel')).opacity) }));
 }

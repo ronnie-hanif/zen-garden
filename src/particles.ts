@@ -80,7 +80,7 @@ const STYLES: Record<LightingPreset, ModeStyle> = {
     opacity: 0.9,
     blending: THREE.NormalBlending,
     additive: false,
-    color: [1, 1, 1],
+    color: [0.97, 0.92, 0.94],
     palette: [new THREE.Color('#f6c9d6'), new THREE.Color('#e8b4c4'), new THREE.Color('#fbe7ea'), new THREE.Color('#f2d6c8')],
     maxVx: 0.15,
     maxVz: 0.11,
@@ -93,7 +93,7 @@ const STYLES: Record<LightingPreset, ModeStyle> = {
     opacity: 0.42,
     blending: THREE.AdditiveBlending,
     additive: true,
-    color: [1, 1, 1],
+    color: [0.99, 0.96, 0.9],
     palette: [new THREE.Color('#fff4dc'), new THREE.Color('#f8e8c8'), new THREE.Color('#fffaf0')],
     maxVx: 0.05,
     maxVz: 0.045,
@@ -106,7 +106,7 @@ const STYLES: Record<LightingPreset, ModeStyle> = {
     opacity: 0.92,
     blending: THREE.NormalBlending,
     additive: false,
-    color: [1, 1, 1],
+    color: [0.98, 0.9, 0.86],
     palette: [new THREE.Color('#f8d2c4'), new THREE.Color('#eeaeb9'), new THREE.Color('#fde6d2'), new THREE.Color('#f4c0c9')],
     maxVx: 0.17,
     maxVz: 0.12,
@@ -119,7 +119,7 @@ const STYLES: Record<LightingPreset, ModeStyle> = {
     opacity: 0.85,
     blending: THREE.AdditiveBlending,
     additive: true,
-    color: [1, 1, 1],
+    color: [0.93, 0.95, 0.88],
     palette: [new THREE.Color('#fff2b8'), new THREE.Color('#ffe28a'), new THREE.Color('#e6f0c0')],
     maxVx: 0.07,
     maxVz: 0.06,
@@ -258,11 +258,12 @@ export class AtmosphereParticles {
       const sx = this.speed[i3];
       const sy = this.speed[i3 + 1];
       const sz = this.speed[i3 + 2];
-      const vy = (s.mode === 'petals' ? -1 : 1) * (0.35 + 0.65 * Math.abs(sy)) * s.maxVy * (s.mode === 'dust' ? 1 : 1);
-      // Keep vertical speed strictly under the falling-leaf cap in both directions.
+      const vy = (s.mode === 'petals' ? -1 : 1) * (0.35 + 0.65 * Math.abs(sy)) * s.maxVy;
+      // Keep the final vertical velocity (including sway) strictly under the falling-leaf cap in both directions.
       const clampedVy = Math.max(-MAX_FALL_SPEED, Math.min(MAX_FALL_SPEED, vy));
+      const finalVy = Math.max(-MAX_FALL_SPEED, Math.min(MAX_FALL_SPEED, clampedVy + Math.sin(t * 0.83 + ph * 1.7) * 0.02));
       pos[i3] += (sx * s.maxVx + Math.sin(t * 0.55 + ph) * s.swayAmp * 0.22) * step;
-      pos[i3 + 1] += (clampedVy + Math.sin(t * 0.83 + ph * 1.7) * 0.02) * step;
+      pos[i3 + 1] += finalVy * step;
       pos[i3 + 2] += (sz * s.maxVz + Math.cos(t * 0.47 + ph * 0.6) * s.swayAmp * 0.2) * step;
 
       // Keep the cloud within the region, wrapping gently so the drift never ends.

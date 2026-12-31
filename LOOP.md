@@ -794,3 +794,34 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Checkpoint average: 4.2 / 5** (Top-Down 4.28, Low Angle 4.12) -> checkpoint gate (>= 4.0) met. Honest caveats: stones stay procedural-stylised (4.0); Low Angle distant hills/conifers read as soft low-poly shapes (ethereal 4.0); no 5s claimed.
 - **Block B delegation requirement:** D5 (@strata-coder world.ts audit) + D6 (@strata-reviewer lighting.ts + loop-shot branch/fog audit) both logged in this block, invoked together in one parallel block on disjoint read-only scopes, verified yes; gates run only after both idle.
 - **Verdict:** PASS. Block B remaining loops M18-M20: 3/3 passed. Program cumulative: 20 attempted / 20 passed (M1-M20).
+
+---
+
+## 30-LOOP PROGRAM RESUME - Block C (M21-M30)
+
+### M21 - TARGET (written before checks/code)
+- **Loop:** M21 (Block C, atmosphere/UI/feel validation: petals).
+- **One check:** verify the procedural AtmosphereParticles system renders drifting cherry-blossom petals under Morning (and Golden by preset mapping), visible in the scene, moving slowly and never faster than a falling leaf (MAX_FALL_SPEED 0.24 m/s); fix only if petals are missing, wrong character, too fast, or cause errors.
+- **Measurable check:** loop-shot `particles-petals` (`m21-particles-petals.png`) shows petal particles; JSON reports preset mode `petals`, drift between two samples, `maxFallSpeed <= 0.24`, zero errors; build PASS; selftest **114/114**; FPS >= 55.
+- **Pair requirement (Block C):** run @strata-coder + @strata-reviewer in one parallel read-only pair cycle on disjoint scopes before GPU checks/gates.
+
+#### Block C pair cycle - D7 / D8 (invoked together in ONE parallel block; read-only, disjoint scopes)
+
+- **D7 - `@strata-coder` (read-only audit of `src/particles.ts`):** session `ses_d32c6540dffeInjc3tAg7eTdZ6`, completed. **Result: ISSUES FOUND.**
+  - Medium (overstated, hardened anyway): final vertical velocity adds sway ±0.02 after the ±0.24 clamp (L263-265), theoretically ±0.26; however current style maxVy is 0.21 (Golden) so actual max is 0.23 < 0.24 - no active breach. Hardened with `finalVy` clamp on the combined velocity.
+  - Medium (risk): selftest 0.42 s drift expectation depended on seed; empirically selftest drift check passes (0.0245 m in 0.42 s) - no change.
+  - Low: `material.color` was `[1,1,1]` at L83/96/109/122 (rendered pixels tinted by vertex colours, but static pure-white base) - replaced with per-preset pastel bases.
+  - Low: no `dispose()` (system lives whole app lifetime, no removal path) - dormant, no active leak; no unused dispose added.
+  - Very low: dead `(s.mode === 'dust' ? 1 : 1)` multiplier removed.
+  - Verified correct: 150 particles, MAX_FALL_SPEED 0.24, per-preset modes, pause/resume, sample/info hooks, no per-frame allocations/NaN, procedural textures.
+- **D8 - `@strata-reviewer` (read-only audit of `src/audio.ts`, `src/style.css`, `index.html`, Block C harness cases in `scripts/loop-shot.mjs`):** session `ses_d32c65409ffecVU4D2wbBaBYjt`, completed. **Result: ISSUES FOUND (code clean; harness evidence gaps).**
+  - Code verified clean: audio default OFF, procedural graph, amplitude <= 0.03 (L170), 0.06 s rate limit (L157), fades 1.3/0.45 s, timers cleanup/pagehide; CSS Zen opacity 0.1 targeting topbar/panel/hint only, toast/loading/gallery excluded, frosted backdrop-filter, clay no-red danger, focus-visible, reduced-motion; index a11y labels/tabs/aria-live/dialog.
+  - Harness findings: `zen` case `.catch(() => {})` silently swallowed wait timeouts (L620/L624) - fixed by removing both catches so timeouts fail loudly; sound JSON lacks amplitude/rate-limit metrics (code-audited L157/L170 + selftest strokes count cover it); particle cases don't compute drift velocity in JSON (selftest speed cap + JSON positions used to compute deltas); camera JSON samples y over time (main computes smoothness); zen case lacks overlay-exclusion metrics (CSS audit + selftest cover); future M21-M30 log entries must not over-claim beyond evidence.
+  - Verified correct: loop-shot branch/fog/ground/glow harness metrics, audio/style/index wiring.
+- **Main-agent verification of D7/D8:** read `src/particles.ts`, `src/audio.ts`, `src/style.css` Zen/frosted/no-red/responsive rules, `index.html`, and `scripts/loop-shot.mjs` cases; confirmed findings. Applied small self-done fixes (`SELF-DONE: mechanical particle clamp/pastel/no-op tweaks + loop-shot timeout-catch removal after pair audits; 2-delegation Block C quota already met, main owns final integration`) - `src/particles.ts` final velocity clamp + pastel material bases + dead-term removal; `scripts/loop-shot.mjs` removed two silent `.catch(() => {})` handlers in `zen`. No subagent was generating during any build/selftest/FPS gate.
+
+### M21 - PASS: Drifting cherry-blossom petals under Morning/Golden
+- **Screenshot:** `screenshots/m21-particles-petals.png` (Morning, hero garden close view toward branch/haze, HUD hidden) - soft pink/cream petals drift across the frame at varied heights, visible against sky, silhouettes, pine and lantern; calm, sparse, no flashing. Preset mapping code/selftest: Morning/Golden -> petals.
+- **Metrics (loop-shot JSON):** `startFps=94.5`, `idleFps=95.4`, `errors=[]`; particles `mode=petals`, `count=150`, `paused=false`, `maxFallSpeed=0.22`, `opacity=0.9`; sample over 0.7 s: `a=[1.769,1.936,0.100]` -> `b=[1.723,1.840,0.031]`, vertical speed 0.137 m/s / total 0.181 m/s (<= 0.24 m/s cap). Selftest particle check: mapping morning:petals/noon:dust/golden:petals/moonlit:fireflies, max vertical speed 0.230 m/s; drift 0.0243 m in 0.42 s, pause 0.000000 m, resume 0.0245 m.
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 95.2 FPS, raking 95.0 FPS; zero console errors).
+- **Verdict:** PASS (includes D7/D8 follow-up fixes: final vertical velocity clamp, pastel material bases, dead-term cleanup, loop-shot Zen timeout catches removed).
