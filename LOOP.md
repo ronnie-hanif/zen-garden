@@ -858,3 +858,14 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (loop-shot JSON):** `startFps=95.6`, `idleFps=94.6`, `errors=[]`; `particles-pause`: `info0={mode:dust,count:150,paused:false,maxFallSpeed:0.055,opacity:0.42}`, `freeDist=[-0.0084,0.002,-0.0181]` over 0.5 s, `pausedDist=[0,0,0]` (exact freeze), `resumedDist=[-0.0106,0.0003,-0.0197]` (drift resumes). Selftest: all presets max vertical speed **0.230 m/s** <= 0.24 cap; drift 0.0238 m in 0.42 s -> paused 0.000000 m -> resumed 0.0245 m.
 - **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 94.8 FPS, raking 95.0 FPS; zero console errors).
 - **Verdict:** PASS. No additional code change needed.
+
+### M25 - TARGET (written before checks/code)
+- **Loop:** M25 (Block C: Zen Mode fade/wake).
+- **One check:** verify after 3 s without UI interaction the HUD chrome (`.topbar`, `.panel`, `.hint-bar`) fades to ~10% opacity while toast/loading/gallery stay usable, and any UI pointer/key interaction wakes it back to full opacity; fix only if fade does not trigger, wrong elements fade, or wake fails.
+- **Measurable check:** loop-shot `zen` (timeout catches removed so failure is loud) captures `m25-zen-idle.png` and `m25-zen-awake.png`; JSON `zen.idle=false`, `topbar>=0.9`, `panel>=0.9` after wake; selftest Zen fade/wake checks; build PASS; selftest **114/114**; FPS >= 55; zero errors.
+
+### M25 - PASS: Zen Mode fades HUD after 3 s and wakes on UI interaction
+- **Screenshots:** `screenshots/m25-zen-idle.png` (after 3 s idle: topbar, side panels and hint bar faded to near-invisible ~10%, tray/scene fully readable); `screenshots/m25-zen-awake.png` (after moving pointer to HUD: all HUD panels/topbar/hint restored to full opacity). No modal/flash; toast/loading/gallery selectors excluded by CSS (style audit L1455-1468) and selftest fade/wake passes.
+- **Metrics (loop-shot JSON; timeout catches removed so a Zen failure would fail loudly):** `startFps=93.6`, `idleFps=94.6`, `errors=[]`; `zen={idle:false, topbar:1, panel:1}` after wake. Selftest: topbar 0.15 / panel 0.10 / hint 0.15 idle -> topbar 0.90 / panel 1.00 awake.
+- **Gate:** `npm run build` PASS; `npm run selftest` **114/114** (Idle 95.1 FPS, raking 95.1 FPS; zero console errors).
+- **Verdict:** PASS. No additional code change needed.
