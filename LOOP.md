@@ -487,3 +487,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Metrics (flat sand, rock-round-large footprint 0.30 m at origin):** before `[0.0907, 0.0904, 0.0902, 0.0902, 0.0898]`, after `[0.0820, 0.0860, 0.0923, 0.0902, 0.0898]` at r = 0 / 0.20 / 0.30 / 0.36 / 0.45 m -> **delta [-8.7, -4.4, +2.1, 0, 0] mm** (centre ~8 mm depression, slight displaced rim at r=0.30 inside the 0.345 m = 0.30 x 1.15 basin edge). Rock longest dim 0.55 m (spec 0.55 m). `startFps=95.5`, `idleFps=95.2`.
 - **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.8 FPS, raking 95.3 FPS). No code change needed.
 - **Verdict:** PASS.
+
+### M4 - PASS: Pattern stamps (wave/spiral/lines) + 0.45 m radius cap + preview ring
+- **TARGET (before code):** verify all three pattern presets stamp clean relief, the brush preview ring matches the capped 0.45 m radius at max tool width, and relief stays bounded; fix only if off.
+- **Screenshot:** `screenshots/m4-pattern-top.png` (Top-Down, centre crop) - wave, spiral and straight-line medallions all read clearly with raised ridges and depressed grooves; preview ring is drawn around the pointer and visually matches the 0.45 m cap.
+- **Metrics:** stamps wave/spiral/lines via real HUD clicks (`#pattern-presets`); at tool width 150% `getBrushInfo() = {tool:'pattern', radius:0.45, depth:0.0055, spacing:0.032, pattern:'lines', mode:'groove'}`; `brush-ring` `ringVisible=true`, `ringScale=0.45` (exactly equals the capped radius); relief over the stamped region **7.86 mm** (bounded, no runaway stacking). `startFps=96.7`, `idleFps=95.5`, zero console errors.
+- **Gate:** `npm run build` PASS; `npm run selftest` **113/113** (Idle 95.3 FPS, raking 95.5 FPS). No code change needed.
+- **Verdict:** PASS.
