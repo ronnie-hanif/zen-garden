@@ -246,6 +246,9 @@ const VIEWS: Record<string, ViewPreset> = {
 const GROOVE_RATIO: [number, number, number] = [0.58, 0.53, 0.45];
 const RIDGE_RATIO: [number, number, number] = [1.3, 1.34, 1.42];
 
+/** Heightfield ambient occlusion strength derived from grooved/basin relief (troughs darker, ridges neutral). Tunable single constant. */
+const SAND_HEIGHTFIELD_AO_STRENGTH = 0.85;
+
 async function boot(): Promise<void> {
   const info = await createRenderer();
   const renderer = info.renderer;
@@ -401,24 +404,68 @@ async function boot(): Promise<void> {
 
   // CC0 ambientCG Ground054 1K sand albedo + normal, loaded locally as a detail
   // layer on top of the procedural maps. RepeatWrapping keeps the tiling aligned
-  // with the 8x5 sand grid; albedo is sRGB, normal is linear.
+  // with the 8x5 sand grid; normal is kept raw, albedo is processed below.
   // Await local image decode before first render: the WebGPU backend uploads the sand
   // material's base map on frame 1 and crashes if an HTMLImageElement is still incomplete.
+  // The processed albedo canvas is drawn synchronously right after decode, so the
+  // CanvasTexture is complete before the material is created — safe on WebGPU and the
+  // WebGLRenderer fallback (both consume the vertexColors + texture path, no GLSL hooks).
   const sandAssetLoader = new THREE.TextureLoader();
-  const sandAlbedo = await sandAssetLoader.loadAsync('./textures/sand/ground054_color.jpg');
+  const sandAlbedoRaw = await sandAssetLoader.loadAsync('./textures/sand/ground054_color.jpg');
   const sandNormal = await sandAssetLoader.loadAsync('./textures/sand/ground054_normal.jpg');
-  sandAlbedo.colorSpace = THREE.SRGBColorSpace;
-  for (const tex of [sandAlbedo, sandNormal]) {
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    // Finer repeat keeps Ground054 grain-scale detail at the 0.3 m close-up instead of
-    // reading as coarse dune craters; value >1 lifts the dark scan toward warm cream sand.
-    tex.repeat.set(22, 14);
-    tex.anisotropy = 8;
-    tex.needsUpdate = true;
+  sandNormal.wrapS = sandNormal.wrapT = THREE.RepeatWrapping;
+  // Finer repeat keeps Ground054 grain-scale detail at the 0.3 m close-up instead of
+  // reading as coarse dune craters.
+  sandNormal.repeat.set(22, 14);
+  sandNormal.anisotropy = 8;
+  sandNormal.needsUpdate = true;
+
+  // Cooler albedo: shift Ground054 sand toward off-white silica so Golden Hour light
+  // does the warming. Desaturate toward luma (retain ~25% chroma), lift brightness,
+  // then balance R/G/B as a near-neutral off-white with a tiny warm bias so Noon reads
+  // off-white silica rather than tan or blue-grey.
+  const sandAlbedoCanvas = document.createElement('canvas');
+  const img = sandAlbedoRaw.image as HTMLImageElement;
+  const cw = img.naturalWidth || img.width || 1024;
+  const ch = img.naturalHeight || img.height || 1024;
+  sandAlbedoCanvas.width = cw;
+  sandAlbedoCanvas.height = ch;
+  const ctx = sandAlbedoCanvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas unavailable for sand albedo processing');
+  ctx.drawImage(img, 0, 0, cw, ch);
+  const pixels = ctx.getImageData(0, 0, cw, ch);
+  for (let p = 0; p < pixels.data.length; p += 4) {
+    const r = pixels.data[p];
+    const g = pixels.data[p + 1];
+    const b = pixels.data[p + 2];
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    // Desaturate toward luma with factor ~0.75: keep ~25% chroma.
+    const dr = luma + (r - luma) * 0.25;
+    const dg = luma + (g - luma) * 0.25;
+    const db = luma + (b - luma) * 0.25;
+    // Lift toward off-white (~1.38x) with a soft ceiling so nothing blows out.
+    const lr = Math.min(238, dr * 1.38);
+    const lg = Math.min(238, dg * 1.38);
+    const lb = Math.min(238, db * 1.38);
+    // Near-neutral off-white silica balance: a hair of warmth remains (R slightly above B)
+    // so Noon reads pale cream/off-white rather than blue-grey; Golden Hour lights it warm.
+    pixels.data[p] = clamp(lr * 1.02, 0, 255);
+    pixels.data[p + 1] = clamp(lg, 0, 255);
+    pixels.data[p + 2] = clamp(lb * 0.96, 0, 255);
   }
+  const sandAlbedo = new THREE.CanvasTexture(sandAlbedoCanvas);
+  sandAlbedo.colorSpace = THREE.SRGBColorSpace;
+  sandAlbedo.wrapS = sandAlbedo.wrapT = THREE.RepeatWrapping;
+  sandAlbedo.repeat.set(22, 14);
+  sandAlbedo.anisotropy = 8;
+  sandAlbedo.needsUpdate = true;
+  // Raw scan is no longer used as the base map; free its decoded resource.
+  sandAlbedoRaw.dispose();
 
   const sandMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(1.35, 1.27, 1.12),
+    // Near-neutral off-white lifted multiplier (no strong warm multiplier): total sand reads
+    // off-white silica under Noon; Golden Hour's warm light tints it.
+    color: new THREE.Color(1.36, 1.36, 1.35),
     map: sandAlbedo,
     normalMap: sandNormal,
     normalScale: new THREE.Vector2(1.3, 1.3),
@@ -497,15 +544,29 @@ async function boot(): Promise<void> {
           1,
         );
         const ridgeMix = clamp(smoothstep(0.00008, 0.0028, rel) * 0.5 + smoothstep(0.00012, 0.0018, curvature) * 0.5, 0, 1);
+        // Heightfield ambient occlusion from existing relief only: troughs darken via negative
+        // rel and the broader cavity; ridges (positive rel / negative cavity) get NO extra AO —
+        // smoothstep over a negative value returns 0, so ridges stay neutral/lifted by ridgeMix.
+        // Smoothstep edges keep the transition soft, so no harsh banding at Top-Down.
+        const heightAO = clamp(
+          smoothstep(0.00015, 0.0042, -rel) * 0.6 + smoothstep(0.0004, 0.0038, cavity) * 0.4,
+          0,
+          1,
+        ) * SAND_HEIGHTFIELD_AO_STRENGTH;
+        const aoMul = 1 - heightAO * 0.42;
         let cr = 1 + (GROOVE_RATIO[0] - 1) * grooveMix;
         let cg = 1 + (GROOVE_RATIO[1] - 1) * grooveMix;
         let cb = 1 + (GROOVE_RATIO[2] - 1) * grooveMix;
         cr += (RIDGE_RATIO[0] - cr) * ridgeMix;
         cg += (RIDGE_RATIO[1] - cg) * ridgeMix;
         cb += (RIDGE_RATIO[2] - cb) * ridgeMix;
-        colors[p] = cr;
-        colors[p + 1] = cg;
-        colors[p + 2] = cb;
+        // Troughs darken with the AO factor; ridges stay neutral (aoMul = 1 there). Clamp >= 0.
+        cr *= aoMul;
+        cg *= aoMul;
+        cb *= aoMul;
+        colors[p] = Math.max(0, cr);
+        colors[p + 1] = Math.max(0, cg);
+        colors[p + 2] = Math.max(0, cb);
       }
     }
     posAttr.needsUpdate = true;
