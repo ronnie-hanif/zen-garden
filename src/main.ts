@@ -324,10 +324,13 @@ async function boot(): Promise<void> {
   controls.rotateSpeed = 0.5;
   controls.zoomSpeed = 0.66;
   controls.panSpeed = 0.56;
+  // Guest camera containment: default distance ~5.52 m, max zoom-out 5.8 m (camera stays inside/
+  // around the garden, never past the enclosure); low-angle polar cap 1.43 rad (~8° above the
+  // horizon) keeps the tray unoccluded at every allowed angle.
   controls.minDistance = 0.32;
-  controls.maxDistance = 8.5;
+  controls.maxDistance = 5.8;
   controls.minPolarAngle = 0.015;
-  controls.maxPolarAngle = Math.PI / 2 - 0.025;
+  controls.maxPolarAngle = 1.43;
   controls.screenSpacePanning = false;
   // Rake mode: left button belongs to raking; right-drag orbits, middle-drag pans, wheel zooms.
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
@@ -336,6 +339,16 @@ async function boot(): Promise<void> {
   controls.touches.ONE = null;
   controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
   controls.update();
+
+  // Pan target stays a guest inside the garden: clamp the look-at point to the
+  // tray bounds so the camera never pans off the tray. Tray sand area is
+  // 3.0 m wide x 2.0 m deep, sand surface at y = 0.09, so x ±1.7 m, z ±1.2 m,
+  // y from 0.04 m (just below the surface) to 0.35 m (above the tray rim).
+  const clampPanTarget = (): void => {
+    controls.target.x = clamp(controls.target.x, -1.7, 1.7);
+    controls.target.y = clamp(controls.target.y, 0.04, 0.35);
+    controls.target.z = clamp(controls.target.z, -1.2, 1.2);
+  };
 
   // World Pass assets (ambientCG CC0, CREDITS.md): slate flagstone paving, dark soil and
   // engawa deck wood. Awaited before the first render so WebGPURenderer never uploads an
@@ -2563,6 +2576,94 @@ async function boot(): Promise<void> {
   };
   window.__zen = debug;
 
+  // Camera containment: hide/mask world geometry that would block the line of
+  // sight from an allowed guest camera to the tray sand, so the tray is never
+  // occluded at any allowed angle (O2).
+  //  - Walls: back wall z=-3.25 (x ±4.6), right wall x=3.85 (z -3.25..2.55),
+  //    height ≤1.22 m -> hide when the camera is outside/approaching those planes
+  //    (cam.z < -2.85 or cam.x > 3.45).
+  //  - Background flora: hedges at z=-4.8 (h ≤1.8 m) and conifers z ≤-4.6
+  //    (h ≤4.4 m) -> hide when cam.z < -3.3.
+  //  - Hero tree at (2.95, -2.45), trunk 2.4-2.8 m -> hide behind the back-right
+  //    corner or within a 1.8 m ground-plane radius of its base.
+  //  - Overhanging branch (grounded trunk at x≈1.7, z≈-0.5, 1.3 m tall; bough and
+  //    blossom/pine cards up to y≈1.9 m) and edge flora (fern fronds 0.28-0.45 m,
+  //    moss tufts 0.08-0.16 m) are small/low framing elements that CAN sit on a
+  //    low-angle sightline to a tray corner. Those are tested conservatively each
+  //    frame with ray casts to 9 tray sand sample points and hidden only while
+  //    they actually block a sightline (with ~220 ms hysteresis so they don't
+  //    flicker); they stay visible for normal framing views (Reset / Low Angle).
+  const dressingRoot = scene.getObjectByName('world-dressing');
+  const branchBlossom = dressingRoot?.getObjectByName('overhanging-blossom') ?? null;
+  const branchPine = dressingRoot?.getObjectByName('overhanging-pine') ?? null;
+  const fernGroup = scene.getObjectByName('fern-cards') ?? null;
+  const tuftGroup = scene.getObjectByName('moss-tufts') ?? null;
+  const edgeTargets: THREE.Object3D[] = [fernGroup, tuftGroup].filter((o): o is THREE.Object3D => o !== null);
+  const containRay = new THREE.Raycaster();
+  const containDir = new THREE.Vector3();
+  const containSamples = [
+    new THREE.Vector3(0, 0.09, 0),
+    new THREE.Vector3(-1.45, 0.09, -0.95),
+    new THREE.Vector3(1.45, 0.09, -0.95),
+    new THREE.Vector3(-1.45, 0.09, 0.95),
+    new THREE.Vector3(1.45, 0.09, 0.95),
+    new THREE.Vector3(-1.45, 0.09, 0),
+    new THREE.Vector3(1.45, 0.09, 0),
+    new THREE.Vector3(0, 0.09, -0.95),
+    new THREE.Vector3(0, 0.09, 0.95),
+  ];
+  let branchHiddenUntil = 0;
+  let edgeHiddenUntil = 0;
+  const updateCameraContainment = (): void => {
+    if (!worldPassEnv) return;
+    const cam = camera.position;
+    const hideWalls = cam.z < -2.85 || cam.x > 3.45;
+    const hideFlora = cam.z < -3.3;
+    const heroDist = Math.hypot(cam.x - 2.95, cam.z + 2.45);
+    const hideHero = (cam.z < -1.6 && cam.x > 1.2) || heroDist < 1.8;
+    for (const child of worldPassEnv.group.children) {
+      if (child.name === 'back-wall' || child.name === 'right-wall' ||
+          child.name === 'wall-coping' || child.name === 'wall-posts') {
+        child.visible = !hideWalls;
+      }
+      if (child.name === 'hedges' || child.name === 'conifers') {
+        child.visible = !hideFlora;
+      }
+      if (child.name === 'hero-tree') {
+        child.visible = !hideHero;
+      }
+    }
+    // Ray-test the low framing elements (active branch + edge flora) against the
+    // tray sightlines. Branch kind follows the lighting preset (blossom for
+    // morning/golden, pine for noon/moonlit — mirrors world.update()).
+    const nowMs = performance.now();
+    const blossomKind = currentLighting === 'morning' || currentLighting === 'golden';
+    const activeBranch = blossomKind ? branchBlossom : branchPine;
+    let branchBlocks = false;
+    let edgeBlocks = false;
+    const origin = cam;
+    for (const sample of containSamples) {
+      if (branchBlocks && edgeBlocks) break;
+      containDir.subVectors(sample, origin);
+      const dist = containDir.length();
+      if (dist < 1e-4) continue;
+      containDir.multiplyScalar(1 / dist);
+      containRay.set(origin, containDir);
+      containRay.near = 0.05;
+      containRay.far = dist - 0.02;
+      if (!branchBlocks && activeBranch && containRay.intersectObject(activeBranch, true).length > 0) branchBlocks = true;
+      if (!edgeBlocks && edgeTargets.length > 0 && containRay.intersectObjects(edgeTargets, true).length > 0) edgeBlocks = true;
+    }
+    if (branchBlocks) branchHiddenUntil = nowMs + 220;
+    if (edgeBlocks) edgeHiddenUntil = nowMs + 220;
+    const hideBranch = nowMs < branchHiddenUntil;
+    const hideEdge = nowMs < edgeHiddenUntil;
+    if (branchBlossom) branchBlossom.visible = !hideBranch && blossomKind;
+    if (branchPine) branchPine.visible = !hideBranch && !blossomKind;
+    if (fernGroup) fernGroup.visible = !hideEdge;
+    if (tuftGroup) tuftGroup.visible = !hideEdge;
+  };
+
   let firstFrame = true;
   let lastFrameMs = performance.now();
   renderer.setAnimationLoop(() => {
@@ -2577,6 +2678,8 @@ async function boot(): Promise<void> {
       if (t >= 1) tween = null;
     }
     controls.update();
+    updateCameraContainment();
+    clampPanTarget();
 
     // Drifting particles pause while an object is selected in Build Mode.
     particles.setPaused(mode === 'build' && selectedId !== null);

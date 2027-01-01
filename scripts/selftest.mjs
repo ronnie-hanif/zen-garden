@@ -1974,6 +1974,209 @@ async function main() {
       );
       await s3Ctx.close();
 
+      // ── O2 camera containment: clamped orbit + tray never occluded at 8 compass angles ──
+      const o2Ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      const o2Page = await o2Ctx.newPage();
+      const o2Errors = [];
+      o2Page.on('console', (msg) => {
+        if (msg.type() === 'error') o2Errors.push(msg.text());
+      });
+      o2Page.on('pageerror', (err) => o2Errors.push(`pageerror: ${err.message}`));
+      await o2Page.goto(`${baseUrl}?renderer=webgl&selftest=1`, { waitUntil: 'domcontentloaded' });
+      await o2Page.waitForFunction(() => document.body.dataset.ready === 'true' && window.__zen?.ready === true, null, { timeout: 20000 });
+      await o2Page.waitForTimeout(400);
+      const o2Limits = await o2Page.evaluate(() => {
+        const c = window.__zen.controls;
+        return {
+          maxDistance: c.maxDistance,
+          maxPolarAngle: c.maxPolarAngle,
+          minDistance: c.minDistance,
+          minPolarAngle: c.minPolarAngle,
+        };
+      });
+      check(
+        'O2 (a): orbit clamped as a guest in the garden (maxDistance <= 5.8 m, maxPolarAngle <= 1.43 rad)',
+        o2Errors.length === 0 && o2Limits.maxDistance <= 5.8001 && o2Limits.maxPolarAngle <= 1.4301 && o2Limits.maxDistance >= 5.0,
+        `maxDistance ${o2Limits.maxDistance}; maxPolarAngle ${o2Limits.maxPolarAngle}; minDistance ${o2Limits.minDistance}; minPolar ${o2Limits.minPolarAngle}; errors ${o2Errors.length}`,
+      );
+      // Pan clamp: shove the orbit target far outside the garden, frames run, expect it clamped back.
+      await o2Page.evaluate(() => {
+        window.__zen.controls.target.set(6, 2, 6);
+        window.__zen.controls.update();
+      });
+      await o2Page.waitForTimeout(160);
+      const o2Pan = await o2Page.evaluate(() => window.__zen.controls.target.toArray().map((v) => Number(v.toFixed(3))));
+      check(
+        'O2 (b): pan target is clamped to the tray footprint (cannot drag the orbit off the garden)',
+        Math.abs(o2Pan[0]) <= 1.701 && o2Pan[1] >= 0.039 && o2Pan[1] <= 0.351 && Math.abs(o2Pan[2]) <= 1.201,
+        `target after far pan attempt: (${o2Pan.join(', ')})`,
+      );
+      // 8 compass azimuths at max zoom-out + lowest allowed polar: the camera must be inside the
+      // clamp and no VISIBLE world-pass / world-dressing mesh may block the line of sight to any of
+      // 9 tray sand sample points (centre, 4 corners, 4 edge midpoints). Pure in-page segment-triangle
+      // ray casts against every visible mesh (Mesh + InstancedMesh) of those two world groups.
+      const o2Orbit = await o2Page.evaluate(async () => {
+        const { camera, controls, scene } = window.__zen;
+        const V = {
+          sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+          cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+          dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+        };
+        const visible = (o) => {
+          let n = o;
+          while (n) {
+            if (n.visible === false) return false;
+            n = n.parent;
+          }
+          return true;
+        };
+        const mat4Apply = (m, x, y, z) => {
+          const e = m.elements;
+          return [e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]];
+        };
+        // Segment O->P vs triangle: returns true if it hits strictly before P.
+        const segHitsTri = (O, P, a, b, c) => {
+          const D = V.sub(P, O);
+          const e1 = V.sub(b, a);
+          const e2 = V.sub(c, a);
+          const h = V.cross(D, e2);
+          const det = V.dot(e1, h);
+          if (Math.abs(det) < 1e-9) return false;
+          const inv = 1 / det;
+          const s = V.sub(O, a);
+          const u = inv * V.dot(s, h);
+          if (u < -1e-4 || u > 1 + 1e-4) return false;
+          const q = V.cross(s, e1);
+          const v = inv * V.dot(D, q);
+          if (v < -1e-4 || u + v > 1 + 1e-4) return false;
+          const t = inv * V.dot(e2, q);
+          return t > 0.002 && t < 0.998;
+        };
+        const collectWorldMeshes = () => {
+          const out = [];
+          for (const rootName of ['world-pass', 'world-dressing']) {
+            const root = scene.getObjectByName(rootName);
+            if (!root) continue;
+            root.traverse((o) => {
+              if (!visible(o)) return;
+              if (o.isMesh && o.geometry?.attributes?.position) out.push(o);
+            });
+          }
+          return out;
+        };
+        const blockedByMesh = (mesh, O, P) => {
+          const pos = mesh.geometry.attributes.position;
+          const idx = mesh.geometry.index;
+          const count = idx ? idx.count : pos.count;
+          const instCount = mesh.isInstancedMesh ? mesh.count : 1;
+          const local = new Array(pos.count);
+          for (let i = 0; i < pos.count; i++) local[i] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+          for (let inst = 0; inst < instCount; inst++) {
+            const mat = mesh.matrixWorld.clone();
+            if (mesh.isInstancedMesh) {
+              const im = mesh.instanceMatrix.array;
+              const off = inst * 16;
+              const m = { elements: Array.from(im.slice(off, off + 16)) };
+              // matrixWorld * instanceMatrix
+              const mul = () => {
+                const a = mesh.matrixWorld.elements;
+                const b = m.elements;
+                const r = new Array(16);
+                for (let col = 0; col < 4; col++) {
+                  for (let row = 0; row < 4; row++) {
+                    r[col * 4 + row] = a[0 * 4 + row] * b[col * 4 + 0] + a[1 * 4 + row] * b[col * 4 + 1] + a[2 * 4 + row] * b[col * 4 + 2] + a[3 * 4 + row] * b[col * 4 + 3];
+                  }
+                }
+                return { elements: r };
+              };
+              mat.elements = mul().elements;
+            }
+            for (let i = 0; i < count; i += 3) {
+              const i0 = idx ? idx.getX(i) : i;
+              const i1 = idx ? idx.getX(i + 1) : i + 1;
+              const i2 = idx ? idx.getX(i + 2) : i + 2;
+              const a = mat4Apply(mat, ...local[i0]);
+              const b = mat4Apply(mat, ...local[i1]);
+              const c = mat4Apply(mat, ...local[i2]);
+              if (segHitsTri(O, P, a, b, c)) return true;
+            }
+          }
+          return false;
+        };
+        const trayPoints = [
+          [0, 0.09, 0],
+          [-1.45, 0.09, -0.95],
+          [1.45, 0.09, -0.95],
+          [-1.45, 0.09, 0.95],
+          [1.45, 0.09, 0.95],
+          [-1.45, 0.09, 0],
+          [1.45, 0.09, 0],
+          [0, 0.09, -0.95],
+          [0, 0.09, 0.95],
+        ];
+        const d = controls.maxDistance;
+        const polar = controls.maxPolarAngle;
+        const tx = 0,
+          ty = 0.08,
+          tz = 0.02;
+        const rows = [];
+        for (const azDeg of [0, 45, 90, 135, 180, 225, 270, 315]) {
+          const az = (azDeg * Math.PI) / 180;
+          camera.position.set(tx + d * Math.sin(polar) * Math.sin(az), ty + d * Math.cos(polar), tz + d * Math.sin(polar) * Math.cos(az));
+          controls.target.set(tx, ty, tz);
+          controls.update();
+          await new Promise((r) => setTimeout(r, 140));
+          camera.updateMatrixWorld(true);
+          scene.updateMatrixWorld(true);
+          const O = camera.position.toArray();
+          const meshes = collectWorldMeshes();
+          const blocked = [];
+          for (const p of trayPoints) {
+            for (const m of meshes) {
+              if (blockedByMesh(m, O, p)) {
+                const chain = [];
+                let nn = m;
+                while (nn) {
+                  if (nn.name) chain.push(nn.name);
+                  nn = nn.parent;
+                }
+                blocked.push({ pt: p, mesh: chain.length ? chain.join(' < ') : m.type });
+                break;
+              }
+            }
+          }
+          const hidden = [];
+          scene.traverse((o) => {
+            if (o.name && ['back-wall', 'right-wall', 'wall-coping', 'wall-posts', 'hedges', 'conifers', 'hero-tree'].includes(o.name) && !o.visible) hidden.push(o.name);
+          });
+          const hiddenCount = hidden.length;
+          rows.push({
+            azDeg,
+            pos: camera.position.toArray().map((v) => Number(v.toFixed(3))),
+            dist: Number(camera.position.distanceTo(controls.target).toFixed(3)),
+            polar: Number(controls.getPolarAngle().toFixed(3)),
+            hiddenCount,
+            hidden,
+            blocked: blocked.slice(0, 3),
+            blockedCount: blocked.length,
+            meshCount: meshes.length,
+          });
+        }
+        return rows;
+      });
+      const o2BadDist = o2Orbit.filter((r) => r.dist > 5.8005 || Math.abs(r.polar - 1.43) > 0.01);
+      check(
+        'O2 (c): 8 compass angles at max zoom-out respect the distance + polar clamp',
+        o2Errors.length === 0 && o2BadDist.length === 0 && o2Orbit.length === 8,
+        o2Orbit.map((r) => `az${r.azDeg}: d ${r.dist} polar ${r.polar}`).join(' | '),
+      );
+      check(
+        'O2 (d): tray sand is never occluded by visible world geometry at any of the 8 compass angles at max zoom-out',
+        o2Orbit.every((r) => r.blockedCount === 0),
+        o2Orbit.map((r) => `az${r.azDeg}: blocked ${r.blockedCount}/${r.meshCount} meshes hidden ${r.hiddenCount}${r.blocked.length ? ' [' + r.blocked.map((b) => `${b.mesh}@${b.pt.join(',')}`).join(';') + ']' : ''}`).join(' | '),
+      );
+      await o2Ctx.close();
+
       // ── S4 touch input at phone viewport 390x844 ──
       const s4Ctx = await browser.newContext({
         viewport: { width: 390, height: 844 },
