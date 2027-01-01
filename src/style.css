@@ -1597,7 +1597,16 @@ body.zen-idle .hint-bar {
     top: 64px;
     max-height: 60vh;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     z-index: 25;
+    /* O1 iOS Safari sheet ghosting fix: backdrop-filter on a scrolling layer double-/
+       stale-composites list items on iOS. Use ONE clean opaque-translucent scrolling
+       layer with no backdrop-filter (both prefixed and unprefixed) instead. */
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: rgba(31, 29, 26, 0.97) !important;
+    isolation: isolate;
   }
 
   /* Compact bottom dock replaces the desktop side panels. */

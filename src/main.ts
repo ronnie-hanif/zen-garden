@@ -325,9 +325,13 @@ async function boot(): Promise<void> {
   controls.zoomSpeed = 0.66;
   controls.panSpeed = 0.56;
   controls.minDistance = 0.32;
-  controls.maxDistance = 8.5;
+  // O2 camera containment: keep the camera a guest inside/around the garden (default
+  // distance 5.52 m; max zoom-out 5.8 m, low-angle polar capped ~82 deg above horizon).
+  // Wall/flora segments between an allowed outer-orbit camera and the tray are faded
+  // (hidden) in updateCameraContainment() so the tray is never occluded.
+  controls.maxDistance = 5.8;
   controls.minPolarAngle = 0.015;
-  controls.maxPolarAngle = Math.PI / 2 - 0.025;
+  controls.maxPolarAngle = 1.43;
   controls.screenSpacePanning = false;
   // Rake mode: left button belongs to raking; right-drag orbits, middle-drag pans, wheel zooms.
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
@@ -346,8 +350,10 @@ async function boot(): Promise<void> {
   const worldSoilNormal = await worldTexLoader.loadAsync('./textures/world/ground048_normal.jpg');
   const worldSoilRoughness = await worldTexLoader.loadAsync('./textures/world/ground048_roughness.jpg');
   const worldWood = await worldTexLoader.loadAsync('./textures/world/wood064_color.jpg');
-  for (const tex of [worldPaving, worldSoilColor, worldWood]) tex.colorSpace = THREE.SRGBColorSpace;
-  for (const tex of [worldPaving, worldSoilColor, worldSoilNormal, worldSoilRoughness, worldWood]) {
+  const worldFoliage = await worldTexLoader.loadAsync('./textures/world/leaf001_color.jpg');
+  const worldFoliageNormal = await worldTexLoader.loadAsync('./textures/world/leaf001_normal.jpg');
+  for (const tex of [worldPaving, worldSoilColor, worldWood, worldFoliage]) tex.colorSpace = THREE.SRGBColorSpace;
+  for (const tex of [worldPaving, worldSoilColor, worldSoilNormal, worldSoilRoughness, worldWood, worldFoliage, worldFoliageNormal]) {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 8;
     tex.needsUpdate = true;
@@ -371,7 +377,13 @@ async function boot(): Promise<void> {
   ground.position.y = -0.002;
   ground.receiveShadow = true;
   scene.add(ground);
-  worldPassEnv = createWorldPassEnvironment({ paving: worldPaving, soil: worldSoilColor, wood: worldWood });
+  worldPassEnv = createWorldPassEnvironment({
+    paving: worldPaving,
+    soil: worldSoilColor,
+    wood: worldWood,
+    foliage: worldFoliage,
+    foliageNormal: worldFoliageNormal,
+  });
   scene.add(worldPassEnv.group);
   worldPassEnv.update(currentLighting);
   updateGroundTexture();
@@ -2565,6 +2577,25 @@ async function boot(): Promise<void> {
 
   let firstFrame = true;
   let lastFrameMs = performance.now();
+  // O2: when an allowed wide/high orbit puts the camera beyond a wall/hedge/tree line,
+  // hide only the world-pass segments that would sit between the camera and tray.
+  const updateCameraContainment = (): void => {
+    if (!worldPassEnv) return;
+    const cam = camera.position;
+    const hideWalls = cam.z < -2.7 || cam.x > 3.4;
+    const hideBackFlora = cam.z < -3.6 || cam.x > 4.2;
+    const hideHero = cam.z < -2.2 || cam.x > 3.1;
+    worldPassEnv.group.traverse((o) => {
+      if (o.name === 'back-wall' || o.name === 'right-wall' || o.name === 'wall-coping' || o.name === 'wall-posts') {
+        o.visible = !hideWalls;
+      } else if (o.name === 'hedges' || o.name === 'conifers') {
+        o.visible = !hideBackFlora;
+      } else if (o.name === 'hero-tree') {
+        o.visible = !hideHero;
+      }
+    });
+  };
+
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const frameDt = (now - lastFrameMs) / 1000;
@@ -2577,6 +2608,7 @@ async function boot(): Promise<void> {
       if (t >= 1) tween = null;
     }
     controls.update();
+    updateCameraContainment();
 
     // Drifting particles pause while an object is selected in Build Mode.
     particles.setPaused(mode === 'build' && selectedId !== null);
