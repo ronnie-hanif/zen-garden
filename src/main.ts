@@ -380,10 +380,29 @@ async function boot(): Promise<void> {
   sandGeo.setAttribute('normal', normalAttr);
   sandGeo.setIndex(new THREE.BufferAttribute(indices, 1));
 
+  // CC0 ambientCG Ground054 1K sand albedo + normal, loaded locally as a detail
+  // layer on top of the procedural maps. RepeatWrapping keeps the tiling aligned
+  // with the 8x5 sand grid; albedo is sRGB, normal is linear.
+  // Await local image decode before first render: the WebGPU backend uploads the sand
+  // material's base map on frame 1 and crashes if an HTMLImageElement is still incomplete.
+  const sandAssetLoader = new THREE.TextureLoader();
+  const sandAlbedo = await sandAssetLoader.loadAsync('./textures/sand/ground054_color.jpg');
+  const sandNormal = await sandAssetLoader.loadAsync('./textures/sand/ground054_normal.jpg');
+  sandAlbedo.colorSpace = THREE.SRGBColorSpace;
+  for (const tex of [sandAlbedo, sandNormal]) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    // Finer repeat keeps Ground054 grain-scale detail at the 0.3 m close-up instead of
+    // reading as coarse dune craters; value >1 lifts the dark scan toward warm cream sand.
+    tex.repeat.set(22, 14);
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+  }
+
   const sandMat = new THREE.MeshStandardMaterial({
-    map: sandTex.map,
-    normalMap: sandTex.normalMap,
-    normalScale: new THREE.Vector2(2.0, 2.0),
+    color: new THREE.Color(1.35, 1.27, 1.12),
+    map: sandAlbedo,
+    normalMap: sandNormal,
+    normalScale: new THREE.Vector2(1.3, 1.3),
     roughnessMap: sandTex.roughnessMap,
     roughness: 1,
     metalness: 0,

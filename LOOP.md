@@ -1465,3 +1465,34 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** ground moss patch loses synthetic crumpled texture for fine softer CC0 moss grain; moss clumps read rounder/softer dark olive with less hard pebble contrast; rock moss mats blend more organically against the Rock058 boulder; dimensions/alpha fringe/contact shadow preserved. Texture reads softer → kept.
 - **FPS per loop:** T2-before 93.2 top / 94.1 low -> T2-after **95.5 top / 95.0 low** (+2.3/+0.9; cumulative >=90); selftest Idle 94.6 FPS / raking 94.4 FPS; build PASS; selftest **114/114**; zero errors.
 - **Verdict:** PASS (CREDITS.md updated; Strata pair D23/D24 logged 2 tasks same parallel block).
+
+### T3 - TARGET (written before asset download/code)
+- **Loop:** T3 (SAND SURFACE — CC0 sand albedo/normal detail at close range ONLY as a material layer; heightfield, brush and groove mechanics FROZEN untouched).
+- **Asset plan:** ambientCG **Ground054** 1K-JPG (`https://ambientcg.com/get?file=Ground054_1K-JPG.zip`; source page https://ambientcg.com/a/Ground054; CC0 1.0 Universal verified via ambientCG licence) — grainy coarse sand preview superior to rippled Ground080/097 for isotropic close-range detail. Extract Color + NormalGL to `public/textures/sand/ground054_{color,normal}.jpg` (1K local); CREDITS.md entry same commit; zip out of repo.
+- **Code scope:** `src/main.ts` sand material layer ONLY — load Ground054 color/normal via TextureLoader from `./textures/sand/...` (albedo SRGB, RepeatWrapping, repeat tuned ~8x5, anisotropy 8); replace sandMat `map`/`normalMap` with asset maps (keep sandMat `roughnessMap` procedural, `emissiveMap` glint, vertexColors, emissive glint settings, normalScale tuned ~1.6-2.0); NO edits to `src/sand.ts`, tools, pointer/brush, heightfield, groove vertex-color logic, object depression, mechanics, selftest; preserve exact tray/sand geometry.
+- **Before/after proof:** production `look-T3-before-noon-{closeup-sand,top-clean,low-clean}` vs `look-T3-after-noon-*`, same camera/garden embedded in LOOP.md; close-up sand must show grain detail, no visible tiling/moire, no console errors.
+- **Gate:** build PASS; selftest **114/114**; look FPS >=90 / floor 55; zero errors; CREDITS.md entry; commit `T3: ...`.
+- **Pair (Texture code work):** @strata-coder writer (`src/main.ts` sand material maps only) + @strata-reviewer read-only code review (disjoint: `src/sand.ts`, `src/tools.ts`, `scripts/selftest.mjs` sand/heightfield/depression tests — confirm mechanics untouched) in ONE parallel block; gates only after both idle.
+
+#### T3 pair cycle - D25 / D26 (invoked together in ONE parallel block)
+- **D25 - `@strata-coder` (writer, `src/main.ts` ONLY):** session `ses_d314796b2ffeaYjP6kPwcAqxjj`, completed. Loaded Ground054 albedo/normal via TextureLoader `./textures/sand/...`, SRGB albedo, RepeatWrapping repeat 8x5, anisotropy 8; sandMat `map`/`normalMap` swapped, normalScale 1.8, kept roughnessMap/glint emissive/vertexColors/roughness/metalness; no sand/tools/mechanics edits. No gates.
+- **D26 - `@strata-reviewer` (read-only CODE review only, no images):** session `ses_d314796b0ffefPFR73iA9uDdS7`, completed. **PASS/RISKS:** no correctness bugs/contract violations in `src/sand.ts` (applyBrush L293-451, getHeight L171-186, undo/redo L228-262, reset L265-273, serialize/deserialize L462-560, MAX_HISTORY 32, clamps, cap 0.6/0.95) or `src/tools.ts` (6 tools hotkeys 1-6, createBrushStamp, depression); confirms material swap cannot affect heightfield/brush/groove logic; lists all sand selftest checks that must stay green; look-shots production preview/fixed closeup-sand camera `[0.42,0.32,0.22]->[0.30,0.09,0.0]`/deterministic hero garden. Minor notes: getTool fallback intentional; redundant endStroke harmless. No edits/builds.
+- **Main verification / deviation log:**
+  - **First T3 attempt failed 3 WebGPU boot checks (111/114):** `pageerror: Cannot read properties of null (reading 'complete')` on first render because TextureLoader was async while WebGPU uploaded sand base map on frame 1. **PARTY DECISION:** switched sand asset loading to `await TextureLoader.loadAsync(...)` before creating sandMat/scene ready (boot is async); one fix attempt → WebGPU + WebGL **114/114** pass, zero errors.
+  - **PARTY DECISION (texture scale/tint):** first proof at repeat 8x5 / normalScale 1.8 looked like coarse dark dune craters across hero shots; retuned material-only to repeat **22x14**, normalScale **1.3**, and material color RGB **(1.35, 1.27, 1.12)** (>1 lifts dark scan to warm cream sand; no sand heightfield/vertex logic touched). Final proof close-up shows grain-scale Ground054 detail + procedural glint speckles, Top-Down/Low Angle preserve cream palette/groove patterns.
+  - Verified public/textures/sand copies in dist, `src/sand.ts`/`src/tools.ts` git diff empty, T3-before vs after same camera/garden.
+
+### T3 - PASS: CC0 Ground054 albedo/normal sand material detail layer (mechanics frozen)
+- **Asset:** ambientCG Ground054 1K-JPG — Color + NormalGL -> `public/textures/sand/ground054_color.jpg`, `ground054_normal.jpg` (1.55 + 2.01 = 3.56 MB shipped; source zip 8.7 MB kept out of repo); CREDITS.md entry (https://ambientcg.com/a/Ground054, CC0 1.0 Universal, 2026-12-31, files produced). Total downloaded-asset weight ~12.38 MB / 75 MB; local load only, no CDN; production screenshots zero errors.
+- **Code:** `src/main.ts` only — awaited TextureLoader loadAsync for Ground054 maps (SRGB albedo, repeat 22x14, anisotropy 8), sandMat map/normalMap = assets, normalScale 1.3, material color lift (1.35,1.27,1.12); procedural roughnessMap/glint emissive/vertexColors/emissive settings unchanged; `src/sand.ts` heightfield, brush, groove mechanics, tools, depression, saves, UI all untouched.
+- **Before/after close-up pair + hero proof (same camera, same hero garden, Noon, production build):**
+
+![T3 before close-up sand](screenshots/look-T3-before-noon-closeup-sand.png)
+![T3 after close-up sand](screenshots/look-T3-after-noon-closeup-sand.png)
+
+![T3 before top](screenshots/look-T3-before-noon-top-clean.png)
+![T3 after top](screenshots/look-T3-after-noon-top-clean.png)
+
+- **Visual change:** close-up sand gains CC0 grain/dimple detail + warm cream tone with quartz glint specks (no coarse dark dune look after retune); Top-Down/Low Angle keep cream palette, groove relief and patterns; no heightfield grid/moire; mechanics checks all pass unchanged.
+- **FPS per loop:** T3-before 93.0 top / 95.1 low -> T3-after **92.9 top / 95.5 low** (about 0 change; cumulative >=90); selftest Idle 95.1 FPS / raking 94.7 FPS; build PASS (JS 734.20 kB); selftest **114/114**; zero console errors.
+- **Verdict:** PASS (CREDITS.md updated; pair D25/D26 logged 2 tasks same parallel block).
