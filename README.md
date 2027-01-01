@@ -167,12 +167,12 @@ Perf measures that make this hold up:
 
 ## Realism pass
 
-Logged in detail in `LOOP.md`: four capped loops (screenshots at Top-Down and Low Angle, scored 1–5 on sand grain, groove depth, stone PBR, shadow softness and overall mood). Scores improved **2.75 → 3.6 → 3.8 → 4.1** and stopped after Loop 4 because the average reached 4.0. Final honest scores: **Top-Down 4.0, Low Angle 4.2, overall 4.1 / 5** (Golden Hour; Noon-only Loop 3 was 3.8). A 0.32 m close-up confirms individual sand grains and normal-map relief are clearly visible up close.
+Logged in detail during development: four capped loops (screenshots at Top-Down and Low Angle, scored 1–5 on sand grain, groove depth, stone PBR, shadow softness and overall mood). Scores improved **2.75 → 3.6 → 3.8 → 4.1** and stopped after Loop 4 because the average reached 4.0. Final honest scores: **Top-Down 4.0, Low Angle 4.2, overall 4.1 / 5** (Golden Hour; Noon-only Loop 3 was 3.8). A 0.32 m close-up confirms individual sand grains and normal-map relief are clearly visible up close.
 
 Reproduce with `npm run build && node scripts/realism-shots.mjs` (defaults to the last loop's Golden Hour hero garden).
 
 ### Ethereal pass (amends the realism pass)
-A de-stress and mood pass layered onto the same sandbox tray (mechanics unchanged): soft pastel lighting presets with matched fog and radial ground clearing, three silhouette rings around the tray, an overhanging cherry-blossom / pine branch that casts dappled shade, highlight-only glow via additive sprites and emissive materials (no post-processing chain), a single slow particle system (petals / dust / fireflies, capped at 0.24 m/s, paused during Build Mode selection), frosted-glass HUD that fades to 10% after 3 s of no UI interaction (Zen Mode), softened camera damping, and a very soft procedural sand-stroke whisper when sound is on. The realism rubric gains a sixth line, **ethereal mood**; Loop 8 scores all six lines under Noon (Golden Hour / Moonlit as supplementary). Results are logged in `LOOP.md`.
+A de-stress and mood pass layered onto the same sandbox tray (mechanics unchanged): soft pastel lighting presets with matched fog and radial ground clearing, three silhouette rings around the tray, an overhanging cherry-blossom / pine branch that casts dappled shade, highlight-only glow via additive sprites and emissive materials (no post-processing chain), a single slow particle system (petals / dust / fireflies, capped at 0.24 m/s, paused during Build Mode selection), frosted-glass HUD that fades to 10% after 3 s of no UI interaction (Zen Mode), softened camera damping, and a very soft procedural sand-stroke whisper when sound is on. The realism rubric gains a sixth line, **ethereal mood**; Loop 8 scores all six lines under Noon (Golden Hour / Moonlit as supplementary). Results were logged in the project's development log.
 
 ---
 
@@ -194,8 +194,6 @@ src/audio.ts                 procedural WebAudio wind + chimes + soft sand-strok
 src/style.css                frosted-glass earth-tone HUD styling, Zen Mode fade, responsive adjustments, reduced-motion support
 scripts/selftest.mjs         headless gate: 114 checks across WebGPU + forced WebGL, sand, tools, Build Mode, save/gallery, lighting, perf, audio, ethereal pass
 scripts/realism-shots.mjs    curated hero garden screenshot harness
-LOOP.md                      phase log, decisions, gates, realism scores, final summary
-AGENTS.md                    project brief and contracts (unchanged)
 ```
 
 No third-party runtime dependencies beyond `three`. Dev tooling: Vite, TypeScript, Playwright (selftest only). `package.json` was only edited in Phase 0 to add the real scripts; no dependencies were added after the initial scaffold.
