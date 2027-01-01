@@ -107,6 +107,7 @@ function buildSilhouetteLayer(
   inner: number,
   outer: number,
   count: number,
+  renderOrder = 1,
 ): THREE.Group {
   const rnd = mulberry32(seed);
   const group = new THREE.Group();
@@ -119,6 +120,7 @@ function buildSilhouetteLayer(
     m.rotation.y = rnd() * Math.PI * 2;
     m.castShadow = false;
     m.receiveShadow = false;
+    m.renderOrder = renderOrder;
     m.matrixAutoUpdate = false;
     m.updateMatrix();
     group.add(m);
@@ -168,30 +170,44 @@ function buildSilhouetteLayer(
       }
       addMerged(x, z, parts);
     } else if (kind < 0.9) {
-      // Layered conifer: trunk + four stacked cone tiers (2.4-5.4 m tall, 0.55-1.1 m wide).
+      // Irregular clustered conifer/cypress: trunk + 6 billowing canopy lobes stacked
+      // narrower toward the crown (no straight triangle cone cut-outs).
       const h = 2.4 + rnd() * 3.0;
       const w = 0.55 + rnd() * 0.55;
       const parts: THREE.BufferGeometry[] = [
-        placeGeo(new THREE.CylinderGeometry(0.06 * w, 0.12 * w, h * 0.28, 7), 0, h * 0.14, 0, 1, 1, 1),
+        placeGeo(new THREE.CylinderGeometry(0.06 * w, 0.12 * w, h * 0.34, 7), 0, h * 0.17, 0, 1, 1, 1),
       ];
-      const tiers = 4;
+      const tiers = 6;
       for (let k = 0; k < tiers; k++) {
-        const tierW = w * (1.0 - k * 0.19);
-        const tierH = h * 0.34;
-        const cy = h * (0.24 + k * 0.19) + tierH * 0.34;
-        parts.push(placeGeo(new THREE.ConeGeometry(1, 1, 12), 0, cy, 0, tierW, tierH, tierW));
+        const f = k / (tiers - 1);
+        const rad = w * (1.0 - 0.55 * f) * (0.72 + rnd() * 0.22);
+        const cy = h * (0.28 + 0.62 * f);
+        const ox = (rnd() - 0.5) * w * 0.35;
+        const oz = (rnd() - 0.5) * w * 0.35;
+        parts.push(placeGeo(canopyGeo(rad, rad * (0.52 + rnd() * 0.2), seed + i * 13 + k * 5), ox, cy, oz, 1, 1, 1));
+        if (rnd() < 0.6) {
+          const side = rnd() < 0.5 ? -1 : 1;
+          parts.push(placeGeo(canopyGeo(rad * 0.62, rad * 0.42, seed + i * 13 + k * 5 + 2), ox + side * rad * 0.7, cy - rad * 0.12, oz + (rnd() - 0.5) * rad * 0.4, 1, 1, 1));
+        }
       }
       addMerged(x, z, parts);
     } else {
-      // Pagoda hint: base, lower eave, upper body, upper eave and finial (1.2-2.2 m wide).
+      // Bamboo clump silhouette: 5-7 slender culms with small ragged canopy tufts at the top
+      // (replaces flat pagoda cut-out; irregular clustered silhouette).
       const w = 1.2 + rnd() * 1.0;
-      const parts: THREE.BufferGeometry[] = [
-        placeGeo(new THREE.BoxGeometry(1, 1, 1), 0, w * 0.16, 0, w * 0.62, w * 0.32, w * 0.5),
-        placeGeo(new THREE.ConeGeometry(1, 1, 8), 0, w * 0.45, 0, w * 0.82, w * 0.3, w * 0.72),
-        placeGeo(new THREE.BoxGeometry(1, 1, 1), 0, w * 0.68, 0, w * 0.36, w * 0.24, w * 0.32),
-        placeGeo(new THREE.ConeGeometry(1, 1, 8), 0, w * 0.92, 0, w * 0.62, w * 0.26, w * 0.58),
-        placeGeo(new THREE.ConeGeometry(1, 1, 6), 0, w * 1.1, 0, w * 0.06, w * 0.18, w * 0.06),
-      ];
+      const parts: THREE.BufferGeometry[] = [];
+      const culms = 5 + Math.floor(rnd() * 3);
+      for (let k = 0; k < culms; k++) {
+        const h = w * (1.15 + rnd() * 1.55);
+        const ox = (rnd() - 0.5) * w * 0.55;
+        const oz = (rnd() - 0.5) * w * 0.35;
+        parts.push(placeGeo(new THREE.CylinderGeometry(0.035 * w, 0.055 * w, h, 6), ox, h * 0.5, oz, 1, 1, 1));
+        const tuftR = w * (0.16 + rnd() * 0.12);
+        parts.push(placeGeo(canopyGeo(tuftR, tuftR * (0.55 + rnd() * 0.2), seed + i * 19 + k * 7), ox + (rnd() - 0.5) * tuftR * 0.7, h * 0.92, oz + (rnd() - 0.5) * tuftR * 0.7, 1, 1, 1));
+        if (rnd() < 0.7) {
+          parts.push(placeGeo(canopyGeo(tuftR * 0.7, tuftR * 0.42, seed + i * 19 + k * 7 + 3), ox + tuftR * 0.55, h * 0.82, oz + (rnd() - 0.5) * tuftR * 0.6, 1, 1, 1));
+        }
+      }
       addMerged(x, z, parts);
     }
   }
@@ -199,10 +215,83 @@ function buildSilhouetteLayer(
   return group;
 }
 
-/** Tapered branch tube from a list of control points (procedural, few segments). */
-function branchTube(points: [number, number, number][], radius: number, material: THREE.Material, radial = 6): THREE.Mesh {
+/** Continuous tapered tube along a Catmull-Rom curve: smooth trunk/bough/twigs with no
+ * stacked-cylinder seams and tapered sealed tips (no open hollow tube ends). */
+function taperedBranchTube(
+  points: [number, number, number][],
+  radii: number[],
+  material: THREE.Material,
+  radial = 7,
+  tubular = 22,
+): THREE.Mesh {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  const geo = new THREE.TubeGeometry(curve, 22, radius, radial, false);
+  const frames = curve.computeFrenetFrames(tubular, false);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const radiusAt = (t: number): number => {
+    if (radii.length === 1) return radii[0];
+    const f = t * (radii.length - 1);
+    const i = Math.max(0, Math.min(radii.length - 2, Math.floor(f)));
+    return radii[i] + (radii[i + 1] - radii[i]) * (f - i);
+  };
+  const p = new THREE.Vector3();
+  for (let i = 0; i <= tubular; i++) {
+    const t = i / tubular;
+    curve.getPointAt(t, p);
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+    const r = radiusAt(t);
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      const cx = Math.cos(a);
+      const sy = Math.sin(a);
+      const nx = N.x * cx + B.x * sy;
+      const ny = N.y * cx + B.y * sy;
+      const nz = N.z * cx + B.z * sy;
+      positions.push(p.x + nx * r, p.y + ny * r, p.z + nz * r);
+      normals.push(nx, ny, nz);
+      uvs.push(j / radial, t * 2.4);
+    }
+  }
+  for (let i = 0; i < tubular; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * (radial + 1) + j;
+      const b = a + radial + 1;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, c, b, c, d, b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  // Sealed tip caps: tiny cone-like end vertices close the open tube ends.
+  for (const end of [0, 1]) {
+    const baseIdx = positions.length / 3;
+    const t = end;
+    curve.getPointAt(t, p);
+    const n = frames.normals[end ? tubular : 0];
+    const tangent = curve.getTangentAt(t).multiplyScalar(end ? 1 : -1);
+    const start = end ? tubular * (radial + 1) : 0;
+    const tipR = Math.max(0.004, radiusAt(t) * 0.55);
+    positions.push(p.x + tangent.x * tipR, p.y + tangent.y * tipR, p.z + tangent.z * tipR);
+    normals.push(n.x, n.y, n.z);
+    uvs.push(0.5, end ? 1 : 0);
+    for (let j = 0; j < radial; j++) {
+      const a = start + j;
+      const b = start + j + 1;
+      if (end) indices.push(baseIdx, a, b);
+      else indices.push(baseIdx, b, a);
+    }
+  }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   const m = new THREE.Mesh(geo, material);
   m.castShadow = true;
   m.receiveShadow = true;
@@ -227,8 +316,8 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
   group.name = `overhanging-${kind}`;
 
   const bark = new THREE.MeshStandardMaterial({
-    color: kind === 'blossom' ? '#4b3a33' : '#463a30',
-    roughness: 0.93,
+    color: '#4a3b2e',
+    roughness: 0.9,
     metalness: 0,
   });
 
@@ -241,7 +330,7 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
     [1.42, 1.56, -0.3],
     [1.16, 1.5, -0.16],
   ];
-  group.add(branchTube(bough, 0.022, bark, 7));
+  group.add(taperedBranchTube(bough, [0.024, 0.024, 0.022, 0.02, 0.018, 0.013], bark, 7, 28));
 
   // Grounded trunk + root flare anchoring the bough just outside the back-right tray corner,
   // so the branch reads connected instead of floating at Low Angle / Reset framings.
@@ -251,26 +340,17 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
   // point stays outside the tray footprint (x > 1.6, back-right corner side).
   // Trunk is positioned along the right edge outside the tray (x > 1.6) so it stays in the
   // Low Angle / Reset frame edge and visibly connects the bough to the ground.
-  const trunkLower: [number, number, number][] = [
+  const trunkPts: [number, number, number][] = [
     [1.76, 0.14, -0.74],
-    [1.72, 0.52, -0.68],
-  ];
-  const trunkMid: [number, number, number][] = [
-    [1.72, 0.52, -0.68],
+    [1.73, 0.5, -0.69],
     [1.7, 0.92, -0.58],
-    [1.72, 1.24, -0.5],
-  ];
-  const trunkUpper: [number, number, number][] = [
     [1.72, 1.24, -0.5],
     [1.74, 1.45, -0.42],
   ];
-  // Overlapping tube segments share control points so the taper reads seamless; the top
-  // point [1.74, 1.45, -0.42] lands on the bough's [2.06, 1.38, -0.42] / [1.72, 1.52, -0.4] span.
-  group.add(branchTube(trunkLower, 0.05, bark, 7));
-  group.add(branchTube(trunkMid, 0.042, bark, 7));
-  group.add(branchTube(trunkUpper, 0.034, bark, 7));
+  // One continuous tapered trunk (no stacked-cylinder seams); top joins the bough span.
+  group.add(taperedBranchTube(trunkPts, [0.05, 0.046, 0.042, 0.038, 0.034], bark, 8, 28));
 
-  // Two short buttress roots at the base, spreading outward-down to ground level (~0.05 m diameter).
+  // Two short tapered buttress roots at the base, spread outward-down to ground level.
   const roots: [number, number, number][][] = [
     [
       [1.76, 0.36, -0.68],
@@ -283,7 +363,7 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
       [1.9, 0.12, -0.9],
     ],
   ];
-  for (const pts of roots) group.add(branchTube(pts, 0.025, bark, 5));
+  for (const pts of roots) group.add(taperedBranchTube(pts, [0.03, 0.018, 0.006], bark, 5, 12));
 
   const twigs: [number, number, number][][] = [
     [
@@ -312,7 +392,7 @@ function buildBranch(kind: 'blossom' | 'pine'): BranchBuild {
       [1.74, 1.74, 0.12],
     ],
   ];
-  for (const pts of twigs) group.add(branchTube(pts, 0.008, bark, 5));
+  for (const pts of twigs) group.add(taperedBranchTube(pts, [0.009, 0.006, 0.0025], bark, 5, 12));
 
   // Cluster anchor points: twig tips + a few along the bough, biased over the back-right corner.
   const anchors: [number, number, number][] = [
@@ -386,15 +466,16 @@ export function createWorldDressing(scene: THREE.Scene): WorldDressing {
   scene.add(root);
 
   const layers: Record<LayerKey, Layer> = {
-    near: { material: new THREE.MeshBasicMaterial({ color: '#5e6658', fog: true }), group: null as unknown as THREE.Group },
-    mid: { material: new THREE.MeshBasicMaterial({ color: '#878a7c', fog: true }), group: null as unknown as THREE.Group },
-    far: { material: new THREE.MeshBasicMaterial({ color: '#c9c0b2', fog: true }), group: null as unknown as THREE.Group },
+    near: { material: new THREE.MeshBasicMaterial({ color: '#8b8f84', fog: true, transparent: true, opacity: 0.78, depthWrite: false }), group: null as unknown as THREE.Group },
+    mid: { material: new THREE.MeshBasicMaterial({ color: '#aeb0a3', fog: true, transparent: true, opacity: 0.58, depthWrite: false }), group: null as unknown as THREE.Group },
+    far: { material: new THREE.MeshBasicMaterial({ color: '#d9cfc3', fog: true, transparent: true, opacity: 0.36, depthWrite: false }), group: null as unknown as THREE.Group },
   };
   // Rings sit well outside the tray + camera orbit (nearest silhouette edge > 11 m from origin)
-  // so they only ever read as a soft horizon backdrop, never obstructing the garden.
-  layers.near.group = buildSilhouetteLayer(layers.near.material, 101, 20, 27, 16);
-  layers.mid.group = buildSilhouetteLayer(layers.mid.material, 202, 28, 38, 18);
-  layers.far.group = buildSilhouetteLayer(layers.far.material, 303, 42, 56, 16);
+  // so they only ever read as a soft horizon backdrop, never obstructing the garden. Semi-
+  // transparent hazy layers (drawn far -> near) dissolve hard cut-out edges into the haze.
+  layers.near.group = buildSilhouetteLayer(layers.near.material, 101, 20, 27, 16, 3);
+  layers.mid.group = buildSilhouetteLayer(layers.mid.material, 202, 28, 38, 18, 2);
+  layers.far.group = buildSilhouetteLayer(layers.far.material, 303, 42, 56, 16, 1);
   root.add(layers.far.group, layers.mid.group, layers.near.group);
 
   const blossom = buildBranch('blossom');

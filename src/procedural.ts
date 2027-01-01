@@ -349,7 +349,8 @@ export function createGroundClearingTexture(inner: string, mid: string, outer: s
       const n = tileFbm(u, v, 5, 4, seed);
       const fine = tileFbm(u, v, 22, 3, seed + 41);
       // Subtle mossy/earth mottling, stronger in the outer ground than under the tray.
-      const mott = 1 + (n - 0.5) * (0.1 + 0.14 * t2) + (fine - 0.5) * 0.07;
+      const micro = tileFbm(u, v, 64, 2, seed + 7);
+      const mott = 1 + (n - 0.5) * (0.1 + 0.14 * t2) + (fine - 0.5) * 0.07 + (micro - 0.5) * 0.05;
       let k = 0;
       if (t2 <= 0) k = t1;
       else k = 1 + t2; // 0=inner, 1=mid, 2=outer

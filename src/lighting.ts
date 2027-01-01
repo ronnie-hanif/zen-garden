@@ -47,59 +47,59 @@ interface PresetConfig {
 // while hemisphere/ground fill preserves detail in shadows.
 const CONFIG: Record<LightingPreset, PresetConfig> = {
   morning: {
-    // Ethereal dawn: soft lavender-blue sky melting into peach-cream horizon haze.
-    background: ['#7e8aa0', '#f3ddc6'],
+    // Ethereal dawn: soft lavender-blue sky melting into warm cream horizon haze.
+    background: ['#7e8aa0', '#f0ddc8'],
     exposure: 1.0,
     sun: { color: '#ffe3c4', intensity: 2.0, position: [2.9, 4.3, -1.6] },
     fill: { color: '#cdd7ec', intensity: 0.42, position: [-3.2, 2.4, 2.0] },
     hemi: { sky: '#e3e6ee', ground: '#7b6a55', intensity: 0.62 },
     ambient: { color: '#ffead6', intensity: 0.14 },
-    ground: { inner: '#625d53', mid: '#a79c8b' },
+    ground: { inner: '#766f62', mid: '#b0a594' },
     shadowRadius: 9,
-    fog: { near: 7, far: 46 },
-    world: { near: '#7b8072', mid: '#a3a292', far: '#d4c5b6' },
+    fog: { near: 5, far: 46 },
+    world: { near: '#8b8f84', mid: '#aeb0a3', far: '#d9cfc3' },
     glow: { color: '#ffd9b0', opacity: 0.3 },
   },
   noon: {
     // Clear high sun, soft pastel blue sky and warm cream haze (neutral scoring preset).
-    background: ['#97a5b4', '#ece3d3'],
+    background: ['#97a5b4', '#e8dfc8'],
     exposure: 1.0,
     sun: { color: '#fff1dc', intensity: 2.25, position: [2.6, 6.0, 2.4] },
     fill: { color: '#cbd8e8', intensity: 0.36, position: [-3.0, 2.4, -2.2] },
     hemi: { sky: '#e6edf4', ground: '#948672', intensity: 0.55 },
     ambient: { color: '#fff5e8', intensity: 0.1 },
-    ground: { inner: '#77716a', mid: '#b3aa9c' },
+    ground: { inner: '#80786b', mid: '#b8ae9f' },
     shadowRadius: 9,
-    fog: { near: 7, far: 46 },
-    world: { near: '#7d8677', mid: '#a2a594', far: '#d6cec0' },
+    fog: { near: 5, far: 46 },
+    world: { near: '#8d9489', mid: '#adb0a4', far: '#d8d0c4' },
     glow: { color: '#fff2da', opacity: 0.22 },
   },
   golden: {
     // Dusk rose-amber: mauve sky, glowing apricot horizon, long soft shadows.
-    background: ['#7f6b8c', '#f2bd94'],
+    background: ['#7f6b8c', '#efc09a'],
     exposure: 1.08,
     sun: { color: '#ffc193', intensity: 2.6, position: [3.4, 2.6, -2.2] },
     fill: { color: '#a4b6dc', intensity: 0.4, position: [-3.0, 2.0, 2.2] },
     hemi: { sky: '#f0c9ab', ground: '#70594a', intensity: 0.58 },
     ambient: { color: '#ffd8ad', intensity: 0.13 },
-    ground: { inner: '#78685e', mid: '#b89b88' },
+    ground: { inner: '#7f6e62', mid: '#bda18e' },
     shadowRadius: 10,
-    fog: { near: 7, far: 46 },
-    world: { near: '#84716a', mid: '#ad9384', far: '#e6bfa6' },
+    fog: { near: 5, far: 46 },
+    world: { near: '#8f7e78', mid: '#b49f92', far: '#e6c5ae' },
     glow: { color: '#ffc18a', opacity: 0.42 },
   },
   moonlit: {
     // Cool slate night, never pure black; moon-blue haze and lantern warmth.
-    background: ['#1c2438', '#3d4459'],
+    background: ['#1c2438', '#384055'],
     exposure: 1.16,
     sun: { color: '#b3c8f2', intensity: 1.45, position: [2.6, 4.4, -1.8] },
     fill: { color: '#7d93c2', intensity: 0.42, position: [-3.2, 2.0, 2.8] },
     hemi: { sky: '#3d4a68', ground: '#22242c', intensity: 0.62 },
     ambient: { color: '#a9bce4', intensity: 0.18 },
-    ground: { inner: '#242832', mid: '#3b4254' },
+    ground: { inner: '#2e3442', mid: '#454d62' },
     shadowRadius: 9,
-    fog: { near: 6, far: 45 },
-    world: { near: '#2e3546', mid: '#3d465b', far: '#555e76' },
+    fog: { near: 4, far: 45 },
+    world: { near: '#394155', mid: '#4a5368', far: '#646d82' },
     glow: { color: '#bcd2ff', opacity: 0.26 },
   },
 };
@@ -224,5 +224,5 @@ export function applyLighting(scene: THREE.Scene, preset: LightingPreset): void 
 
 /** Warm glow for stone lantern windows, dimmer by day and brighter under moonlight. */
 export function lanternGlow(preset: LightingPreset): number {
-  return preset === 'moonlit' ? 1.0 : preset === 'golden' ? 0.85 : preset === 'morning' ? 0.55 : 0.35;
+  return preset === 'moonlit' ? 1.0 : preset === 'golden' ? 0.85 : preset === 'morning' ? 0.45 : 0.15;
 }

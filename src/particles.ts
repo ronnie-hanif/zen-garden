@@ -157,7 +157,7 @@ export function createSettledPetals(baseY = 0.09): THREE.Group {
     emissive: '#e8b4c4',
     emissiveIntensity: 0.06,
   });
-  const count = 34;
+  const count = 56;
   const inst = new THREE.InstancedMesh(geo, mat, count);
   inst.name = 'settled-petals-mesh';
   inst.castShadow = false;

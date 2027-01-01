@@ -1344,3 +1344,18 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** rock close-up loses black worm-vein/crushed-foil contrast and wet-glisten bump; reads as smooth weathered grey stone with gentle tonal clouds, subtle pores, and compact green moss mats; ground moss patch loses scalloped flower edge, becomes denser/lumpier ~10-11 mm cushion with grounded contact ring.
 - **FPS per fix:** A4-before look harness 95.0 top / 92.8 low -> A4a-after **94.4 top / 91.0 low** (-0.6/-1.8, cumulative >=90); selftest Idle 94.3 FPS / raking 94.8 FPS; build PASS (JS 738.36 kB); selftest **114/114**; zero errors.
 - **Verdict:** PASS (top fix 1 only). Commit `A4a: ...`.
+
+### A4b - PASS: Vision fix 3 — soft low-angle haze/silhouettes + branch polish (top fix 3; top fix 2 blocked)
+- **Scope note:** top fix 2 (sand/groove/depression) skipped per PARTY DECISION — sand system and mechanics frozen by Art Correction Pass; no sand/mechanics code touched. Top fix 3 implemented with preset constraint: Noon/Moonlit keep pine branch per AGENTS/selftest mapping; Morning/Golden blossom clusters remain pastel.
+- **Changes:** `src/lighting.ts`: warm cream horizon backgrounds (morning #f0ddc8, noon #e8dfc8, golden #efc09a, moonlit #384055), lighter taupe ground palettes (noon inner #80786b/mid #b8ae9f etc.), softer world palette toward haze, fog near 7/6 -> **5/4** (far 46/45 preserved for selftest), noon lantern glow level 0.35 -> **0.15** (emissive 0.44 noon vs 1.50 moonlit; halo 0.23/0.53/0.60). `src/procedural.ts`: ground clearing adds 64-cell micro mottling (±~5%). `src/world.ts`: silhouette layers now transparent hazy (opacity near 0.78 / mid 0.58 / far 0.36, depthWrite false, renderOrder 3/2/1); conifers rebuilt as 6 billowing clustered canopy lobes + side lobes (no triangle cones); pagoda replaced by 5-7 bamboo culms with ragged canopy tufts; branch rebuilt with continuous **taperedBranchTube** (tapered sealed tip caps, no open V-notch hollow stub; single continuous tapered trunk with no stacked-cylinder seams; tapered bough/twigs; warm bark #4a3b2e roughness 0.9); settled petals count 34 -> **56** (40-60 target).
+- **Before/after pairs (same camera, same hero garden, Noon, production build):**
+
+![A4 before low angle](screenshots/look-A4-before-noon-low-clean.png)
+![A4b after low angle](screenshots/look-A4b-after-noon-low-clean.png)
+
+![A4 before close-up branch](screenshots/look-A4-before-noon-closeup-branch.png)
+![A4b after close-up branch](screenshots/look-A4b-after-noon-closeup-branch.png)
+
+- **Visual change:** Low Angle ground is lighter warm taupe with subtle mottle, horizon blends through warm cream haze without razor-white stripe, background trees are soft hazy billowing forms/bamboo clumps dissolved into fog (no hard triangle/egg/pagoda cutouts), continuous warm-brown tapered trunk/bough with no stacked-cylinder seams; branch close-up has tapered sealed limbs and dense pine needle cluster cards; Golden top shows 56 pink settled petals. `look-A4b-after-noon-closeup-rock.png` retains A4a stone/moss.
+- **FPS per fix:** A4a-after 94.4 top / 91.0 low -> A4b-after **94.3 top / 94.7 low** (Golden 94.6/94.5; cumulative >=90); selftest Idle 95.4 FPS / raking 94.9 FPS; build PASS (JS 731.75 kB); selftest **114/114** (lantern noon 0.44 -> moonlit 1.50; halo noon 0.23 -> golden 0.53 -> moonlit 0.60; fog far 46/45; branch mapping pass); zero errors.
+- **Verdict:** PASS (top fix 3). Commits A4a + A4b; total A4 fixes implemented = vision top 1 + top 3 only (top 2 blocked by sand/mechanics freeze).
