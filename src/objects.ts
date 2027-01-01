@@ -273,13 +273,16 @@ function getMaterials(): Materials {
   // public/textures/rock (copied into dist). Applied to the 9 rock materials ONLY; basin,
   // lantern, stepping stones and all other objects keep their procedural materials.
   const rockTexLoader = new THREE.TextureLoader();
-  // T4 vision fix 1: unified weathered grey granite variant (derived CC0 Rock058 tone,
-  // 50% desaturated toward #6f7276-#8a8d90) + calmer roughness scalar 0.84; roughness
-  // map no longer drives wet specular patches.
+  // P2 restored T1/T4 balance: keep T4 grey albedo (derived CC0 Rock058 tone,
+  // 50% desaturated toward #6f7276-#8a8d90), re-enable the CC0 Rock058 roughness
+  // map blended with 0.84 scalar, and lift normalScale to 0.60 (~0.7 × T1's 0.85)
+  // so rocks regain the T1-winning depth/shadow shading without wet specular patches.
+  // Roughness is linear data — no SRGB colorSpace.
   const rockAlbedo = rockTexLoader.load('./textures/rock/rock058_grey.jpg');
   rockAlbedo.colorSpace = THREE.SRGBColorSpace;
   const rockNormal = rockTexLoader.load('./textures/rock/rock058_normal.jpg');
-  for (const tex of [rockAlbedo, rockNormal]) {
+  const rockRoughness = rockTexLoader.load('./textures/rock/rock058_roughness.jpg');
+  for (const tex of [rockAlbedo, rockNormal, rockRoughness]) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1.6, 1.6);
@@ -307,9 +310,9 @@ function getMaterials(): Materials {
     m.color.set(color).lerp(neutralTint, 0.6);
     m.map = rockAlbedo;
     m.normalMap = rockNormal;
-    m.roughnessMap = null;
+    m.roughnessMap = rockRoughness;
     m.roughness = 0.84;
-    m.normalScale.set(normalStrength * 0.34, normalStrength * 0.34);
+    m.normalScale.set(normalStrength * 0.6, normalStrength * 0.6);
     m.vertexColors = true;
     mats.rocks[key] = m;
   }
