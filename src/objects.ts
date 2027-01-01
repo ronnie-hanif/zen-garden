@@ -257,9 +257,25 @@ function getMaterials(): Materials {
     rocks: {},
   };
 
+  // T1 rock asset set: ambientCG Rock058 1K PBR (CC0 1.0, CREDITS.md) loaded locally from
+  // public/textures/rock (copied into dist). Applied to the 9 rock materials ONLY; basin,
+  // lantern, stepping stones and all other objects keep their procedural materials.
+  const rockTexLoader = new THREE.TextureLoader();
+  const rockAlbedo = rockTexLoader.load('./textures/rock/rock058_color.jpg');
+  rockAlbedo.colorSpace = THREE.SRGBColorSpace;
+  const rockNormal = rockTexLoader.load('./textures/rock/rock058_normal.jpg');
+  const rockRoughness = rockTexLoader.load('./textures/rock/rock058_roughness.jpg');
+  for (const tex of [rockAlbedo, rockNormal, rockRoughness]) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1.6, 1.6);
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+  }
+
   // Per-rock material variation: each of the 9 rocks clones a stone material with its own
   // hue multiplier, roughness scalar and normal strength, so no two rocks share a flat look.
-  // (Textures are shared; geometry adds per-vertex tint + moss patches on top.)
+  // (Rock058 asset maps are shared; geometry adds per-vertex tint + moss patches on top.)
   const rockSpecs: Array<[string, THREE.MeshStandardMaterial, string, number, number]> = [
     ['round-small', mats.stoneA, '#f2e8d8', 0.96, 1.36],
     ['round-medium', mats.stoneB, '#dde8df', 1.03, 1.46],
@@ -271,11 +287,15 @@ function getMaterials(): Materials {
     ['jagged-medium', mats.stoneA, '#d9dce0', 1.02, 1.46],
     ['jagged-large', mats.stoneDark, '#e4dcd0', 0.92, 1.52],
   ];
+  const neutralTint = new THREE.Color('#efede6');
   for (const [key, base, color, roughness, normalStrength] of rockSpecs) {
     const m = base.clone();
-    m.color.set(color);
-    m.roughness = roughness;
-    m.normalScale.set(normalStrength * 0.65, normalStrength * 0.65);
+    m.color.set(color).lerp(neutralTint, 0.6);
+    m.map = rockAlbedo;
+    m.normalMap = rockNormal;
+    m.roughnessMap = rockRoughness;
+    m.roughness = Math.min(1, roughness);
+    m.normalScale.set(normalStrength * 0.85, normalStrength * 0.85);
     m.vertexColors = true;
     mats.rocks[key] = m;
   }

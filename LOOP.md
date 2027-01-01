@@ -1406,3 +1406,34 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Delegations:** Art half A1-A2 pair D16 (@strata-coder writer) + D17 (@strata-reviewer code-review only), 2 tasks same parallel block, verified yes. Art half A3-A5 pair D18 (@strata-coder writer) + D19 (@strata-reviewer code-review only), 2 tasks same parallel block, verified yes; visual scoring D20 + D21 by @vision-reviewer only (D20 A4, D21 A5), @strata-reviewer never graded images. All gates only while subagents idle; no LOCAL UNAVAILABLE; no Flash Free 429; no hard stops.
 - **Commit log (Art Correction Pass):** A1 `2727a7a`, A2 `1c6baca`, A3 `1daf7ba`, A4a `57ebe5a`, A4b `5d80a9a`, A5 = this commit (see git log).
 - **Parked mechanics list untouched:** Reset View/draft camera, narrow viewport HUD overflow, brush-feel/mechanics drilling — no mechanics work performed.
+
+---
+
+## TEXTURE PASS - T1-T4 (ASSET POLICY authorised Dec 31 2026; CC0-first, CREDITS.md mandatory, <=2K, <=75 MB local)
+
+**Policy read:** `AGENTS.md` updated ASSET POLICY allows downloaded assets now; sources CC0-first (ambientCG verified CC0 1.0 Universal via https://docs.ambientcg.com/license/); every asset must be recorded in `CREDITS.md` in the same commit (asset, source URL, licence, download date, files produced); textures <=2K (1K preferred except hero close-up); total downloaded-asset weight <=75 MB; local loading only (public/ copied into dist, no CDN); paid/subscription forbidden; sand heightfield/brush/groove mechanics frozen (T3 material layer only); particles/WebAudio untouched. `@vision-reviewer` only visual scorer; `@strata-reviewer` code-only; gates only while subagents idle. **PARTY DECISION (asset scope):** start with 1K-JPG CC0 sets from ambientCG (verified CC0 1.0) to stay far under the 75 MB repo budget; local files under `public/textures/{rock,moss,sand}/`; CREDITS.md created before/in each asset commit.
+
+### T1 - TARGET (written before asset download/code)
+- **Loop:** T1 (ROCK — one CC0 rock PBR set albedo + normal + roughness on the rock material only; ceiling test with blind vision scoring).
+- **Asset plan:** ambientCG **Rock058** (dark grey cliff/rock material, preview matches Frame 1 dark boulder better than Rock030/063/064), 1K-JPG zip `https://ambientcg.com/get?file=Rock058_1K-JPG.zip` (source page https://ambientcg.com/a/Rock058, licence Creative Commons CC0 1.0 Universal, download date 2026-12-31). Extract ONLY Color + NormalGL + Roughness JPGs to `public/textures/rock/rock058_{color,normal,roughness}.jpg` (1K, local loading); zip kept only in gitignored screenshots/_asset-downloads and removed/not committed; CREDITS.md entry added in same commit.
+- **Code scope:** `src/objects.ts` rock material only (load `./textures/rock/...` via `THREE.TextureLoader` or Vite local URL path; apply colorSpace SRGB to albedo/no colorSpace to normal/roughness; RepeatWrapping, anisotropy 8, repeat appropriate to rock UVs, normalScale tuned; keep rock geometry/moss/other objects unchanged). No procedural rock texture used on rock material if asset applied; no sand/moss/branch/mechanics edits. Keep exports.
+- **Before/after proof:** capture production `look-T1-before-noon-closeup-rock.png` from current build (same camera/garden), apply asset, capture `look-T1-after-noon-closeup-rock.png`; embed pair in LOOP.md. For T1 blind scoring: copy images to neutral filenames `screenshots/t1-blind-A.png` / `t1-blind-B.png` in randomized order, ask @vision-reviewer to score both blind vs Frame 1 without saying which is before/after; log verbatim scores before revealing mapping.
+- **Gate:** build PASS; selftest **114/114**; FPS look budget >= 90 / floor 55; zero errors; CREDITS.md entry; commit `T1: ...`.
+
+#### T1 blind scoring - Delegation D22 @vision-reviewer (read-only, blind)
+- **Session:** `ses_d31582011ffeDgfFjPWuyjSNQe`, completed. Scored `screenshots/t1-blind-A.png` and `t1-blind-B.png` blind vs Frame 1; mapping NOT disclosed in prompt. Verbatim result:
+  - **Image A:** Stone PBR / rock material **2 / 5**; Moss visual **2 / 5**; Overall rock close-up **2 / 5**. Evidence: smooth matte olive-grey clay/plaster, soft blurred relief, airbrushed sage-green blotches, sparse pinprick speckles; angular silhouette cuts; moss 3 disconnected treatments (nodule ring, flat dark-green slab, felt-like ground patch).
+  - **Image B:** Stone PBR / rock material **3.5 / 5**; Moss visual **2 / 5**; Overall rock close-up **3 / 5**. Evidence: strong readable rock relief, dark charcoal-slate albedo, layered fracture ridges/crevices far closer to real boulder; overshoots into wet/oiled look with glossy glints, brassy tan highlights, swirly normal detail, crushed near-black pockets; moss unchanged pebble-like.
+  - **Preference: B over A** for rock material only.
+- **Mapping revealed AFTER scoring:** A = T1-before (procedural A4a stone), B = T1-after (ambientCG Rock058 PBR). Blind scoring confirms the CC0 asset improves rock material 2 -> 3.5 (ceiling test positive); moss remains 2/5 and is next (T2).
+
+### T1 - PASS: CC0 Rock058 PBR on rock materials only (blind 2 -> 3.5)
+- **Asset:** ambientCG Rock058 1K-JPG — Color + NormalGL + Roughness extracted to `public/textures/rock/rock058_{color,normal,roughness}.jpg` (1.15 + 1.90 + 0.80 MB = 3.86 MB shipped); source zip 8.1 MB kept out of repo; CREDITS.md created with source page URL https://ambientcg.com/a/Rock058, licence CC0 1.0 Universal verified, download date 2026-12-31, files produced. Total downloaded-asset weight now ~3.86 MB / 75 MB. Loaded locally via `./textures/rock/...` from public->dist (no CDN); production screenshots confirm textures load with zero errors.
+- **Code:** `src/objects.ts` only — `TextureLoader` loads Rock058 maps (albedo SRGB, repeat 1.6, anisotropy 8); applied ONLY to `mats.rocks` 9 rock clones (`map/normalMap/roughnessMap`, neutral tint lerp 0.6, normalScale 0.85x per-rock strength, roughness 1 max); basin/lantern/stepping-stones/other objects keep procedural stone; geometry/moss/mechanics untouched. Build PASS (JS 733.81 kB); selftest **114/114** (zero console errors WebGPU + forced WebGL).
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![T1 before close-up rock](screenshots/look-T1-before-noon-closeup-rock.png)
+![T1 after close-up rock](screenshots/look-T1-after-noon-closeup-rock.png)
+
+- **FPS per loop:** T1-before look harness 95.6 top / 95.6 low -> T1-after **95.9 top / 95.8 low** (+0.3/+0.2; cumulative >=90); selftest Idle 95.3 FPS / raking 94.1 FPS; zero errors.
+- **Verdict:** PASS — blind reviewer prefers B (after) 3.5 vs A (before) 2 for Stone PBR; CREDITS.md included; commit `T1: ...`.
