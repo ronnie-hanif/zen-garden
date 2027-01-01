@@ -59,6 +59,7 @@ interface ZenDebug {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   setView: (view: string) => void;
+  getDefaultCamera: () => { position: [number, number, number]; target: [number, number, number] };
   sand: SandField;
   getTool: () => ToolId;
   setTool: (id: ToolId) => void;
@@ -216,10 +217,24 @@ interface ViewPreset {
   target: THREE.Vector3;
 }
 
+/**
+ * Documented default camera — the single source of truth for Reset View and first-run boot.
+ * World metres: position (x, y, z) and look-at target (tx, ty, tz).
+ */
+export const DEFAULT_CAMERA = {
+  position: { x: 0, y: 3.54, z: 4.24 },
+  target: { x: 0, y: 0.08, z: 0.02 },
+} as const;
+
 // Default three-quarter view, high top-down (raking) view, and a low grazing angle.
+// Reset uses DEFAULT_CAMERA so Reset View and first-run boot share one documented default.
 const VIEWS: Record<string, ViewPreset> = {
   // Default three-quarter view, backed off just enough that the whole tray fits between the side panels at 1280–1440 px.
-  reset: { position: new THREE.Vector3(0, 3.54, 4.24), target: new THREE.Vector3(0, 0.08, 0.02) },
+  // Values derive from DEFAULT_CAMERA, so reset lands exactly on the documented default.
+  reset: {
+    position: new THREE.Vector3(DEFAULT_CAMERA.position.x, DEFAULT_CAMERA.position.y, DEFAULT_CAMERA.position.z),
+    target: new THREE.Vector3(DEFAULT_CAMERA.target.x, DEFAULT_CAMERA.target.y, DEFAULT_CAMERA.target.z),
+  },
   top: { position: new THREE.Vector3(0, 4.98, 0.24), target: new THREE.Vector3(0, 0.09, 0.02) },
   // Low grazing view (~13° elevation): close enough to feel the objects, high enough to read the rake grooves.
   low: { position: new THREE.Vector3(2.55, 1.02, 2.95), target: new THREE.Vector3(0, 0.12, 0) },
@@ -2154,6 +2169,10 @@ async function boot(): Promise<void> {
     camera,
     controls,
     setView: (view: string) => setView(view, true),
+    getDefaultCamera: () => ({
+      position: [DEFAULT_CAMERA.position.x, DEFAULT_CAMERA.position.y, DEFAULT_CAMERA.position.z],
+      target: [DEFAULT_CAMERA.target.x, DEFAULT_CAMERA.target.y, DEFAULT_CAMERA.target.z],
+    }),
     sand: sandField,
     getTool: () => activeTool,
     setTool: (id: ToolId) => selectTool(id),

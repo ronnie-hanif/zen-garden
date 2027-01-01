@@ -1883,6 +1883,59 @@ async function main() {
         );
         await ctx.close();
       }
+
+      // ── S3 reset view consistency: first-run boot = DEFAULT_CAMERA; Reset View returns to it ──
+      const s3Ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+      const s3Page = await s3Ctx.newPage();
+      const s3Errors = [];
+      s3Page.on('console', (msg) => {
+        if (msg.type() === 'error') s3Errors.push(msg.text());
+      });
+      s3Page.on('pageerror', (err) => s3Errors.push(`pageerror: ${err.message}`));
+      await s3Page.goto(`${baseUrl}?renderer=webgl`, { waitUntil: 'domcontentloaded' });
+      await s3Page.waitForFunction(() => document.body.dataset.ready === 'true' && window.__zen?.ready === true, null, { timeout: 20000 });
+      await s3Page.waitForTimeout(350);
+      const nearCam = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1e-3);
+      const readCam = () =>
+        s3Page.evaluate(() => ({
+          pos: window.__zen.camera.position.toArray(),
+          target: window.__zen.controls.target.toArray(),
+          def: window.__zen.getDefaultCamera(),
+          active: document.querySelector('#camera-views button.active')?.getAttribute('data-view'),
+        }));
+      const s3Boot = await readCam();
+      check(
+        'S3 (a): first-run boot opens on DEFAULT_CAMERA (position + target) with Reset View active',
+        s3Errors.length === 0 &&
+          !!s3Boot.def &&
+          nearCam(s3Boot.pos, s3Boot.def.position) &&
+          nearCam(s3Boot.target, s3Boot.def.target) &&
+          s3Boot.active === 'reset',
+        `pos (${s3Boot.pos.map((v) => v.toFixed(3)).join(', ')}); target (${s3Boot.target.map((v) => v.toFixed(3)).join(', ')}); default (${s3Boot.def?.position?.join(', ')} | ${s3Boot.def?.target?.join(', ')}); active "${s3Boot.active}"`,
+      );
+      // Move the camera well off-default, then press Reset View and wait past the 980 ms tween.
+      await s3Page.evaluate(() => {
+        window.__zen.camera.position.set(1.2, 2.4, 3.1);
+        window.__zen.controls.target.set(0.3, 0.2, -0.2);
+        window.__zen.controls.update();
+      });
+      await s3Page.waitForTimeout(200);
+      const s3Moved = await readCam();
+      await s3Page.click('#camera-views button[data-view="reset"]');
+      await s3Page.waitForTimeout(1150);
+      const s3Reset = await readCam();
+      const s3MovedOff =
+        !nearCam(s3Moved.pos, s3Moved.def.position) || !nearCam(s3Moved.target, s3Moved.def.target);
+      check(
+        'S3 (b): move camera off-default -> Reset View returns exactly to DEFAULT_CAMERA (position + target)',
+        s3Errors.length === 0 &&
+          s3MovedOff &&
+          nearCam(s3Reset.pos, s3Reset.def.position) &&
+          nearCam(s3Reset.target, s3Reset.def.target) &&
+          s3Reset.active === 'reset',
+        `moved (${s3Moved.pos.map((v) => v.toFixed(2)).join(', ')}) -> reset (${s3Reset.pos.map((v) => v.toFixed(3)).join(', ')}); target (${s3Reset.target.map((v) => v.toFixed(3)).join(', ')}); active "${s3Reset.active}"; errors ${s3Errors.length}`,
+      );
+      await s3Ctx.close();
     }
 
     // ── further phases get appended below as the app grows ──────────────
