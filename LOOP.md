@@ -1317,3 +1317,30 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Additional proof:** `look-A3-after-noon-top-clean.png` / `look-A3-after-noon-low-clean.png` show pine needle clusters (not green circles) on the branch and matching soft shadow; Golden blossom check (`look-A3-golden-golden-top-clean.png` / `look-A3-golden-golden-closeup-branch.png`) shows pastel blossom rosette clusters replacing solid pink blobs.
 - **FPS per loop:** look harness Noon before 94.8 top / 91.9 low -> after **93.4 top / 92.2 low** (Golden 93.4/93.5; cumulative >=90); selftest Idle 94.4 FPS / raking 94.4 FPS; build PASS (JS 738.35 kB); selftest **114/114**; zero console errors.
 - **Verdict:** PASS. Art Half-2 pair D18/D19 logged (2 tasks, same parallel block, disjoint scopes, verified yes).
+
+### A4 - TARGET (written before vision review/implementation)
+- **Loop:** A4 (REVIEW FIXES — @vision-reviewer scores built output; implement ONLY its TOP 3 fixes, one commit each).
+- **Inputs (production build, Noon):** `screenshots/look-A4-before-noon-top-clean.png`, `look-A4-before-noon-low-clean.png`, `look-A4-before-noon-closeup-rock.png` (+ material closeups moss/sand/branch for context) vs `docs/concepts/Gemini_Generated_Image_c3d5342a996dab1e__1.jpg` (Frame 1). Harness run: 11/11 hero, zero errors, topFps 95.0 / lowFps 92.8.
+- **Rule:** @vision-reviewer is the ONLY visual scorer; main does not self-score; @strata-reviewer never grades images. If vision-reviewer unavailable: log `VISION SCORING PENDING`, finish code loops unscored, do not substitute.
+- **Acceptance:** log vision-reviewer's A4 table + ranked TOP 3 fixes verbatim; implement ONLY top 3, one commit each with build PASS + selftest 114/114 + cumulative FPS >= 90 + zero errors; no extra fixes beyond top 3; commits `A4a: ...`, `A4b: ...`, `A4c: ...`.
+
+#### Delegation D20 - @vision-reviewer A4 review (sole visual scorer; read-only)
+- **Session:** `ses_d317d1e74ffeuX7J52iYt6t8eB`, completed. No edits/builds/git.
+- **A4 table:** Noon Top-Down: Sand grain 2, Groove depth 3, Stone PBR 2, Shadow softness 3, Overall mood 3, Ethereal mood 2 -> **2.50**. Noon Low Angle: Sand grain 2, Groove depth 3, Stone PBR 2, Shadow softness 3, Overall mood 2, Ethereal mood 2 -> **2.33**. Combined **2.42**. Rock close-up Stone PBR **2/5**.
+- **Vision TOP 3 fixes (verbatim summary):**
+  1. Replace speckled/spongy rock shader and coin-moss with Frame 1 smooth stone + fuzzy moss mats (remove dark worm-vein albedo, cut speckle ~65%, albedo drift within ±7-8% of #8a8d90; raise roughness 0.88-0.95, cut normal/bump ~50%; smooth silhouette; 4-6 contiguous moss mats from 3-8 mm lumpy micro-tufts roughness 1.0 sage #5f7a45-#74905a with #8fa35f tips masked normal.y>0.55; ground moss noise-eroded irregular outline, 0.01-0.015 m lumpy thickness, soft dark contact ring).
+  2. Add isotropic sand grain glint + restore deep grooves to object bases (sand grain/roughness/glint, groove albedo/AO contrast, shrink placement smoothing/depression footprint).
+  3. Rebuild Low Angle world haze and branch (soft height-fog blend, warm cream #e8dfc8 horizon vs #7d7465 taupe ground ±4% mottling; irregular clustered silhouettes dissolving ≥70% into haze; continuous tapered warm brown #4a3b2e branch, remove open V-notch hollow stub/blunt twigs; soft blossom clusters + 40-60 petals; halve noon lantern emission).
+- **Severe defects noted:** hollow severed branch stub/stacked cylinder seams; blotchy ground shadow clumps; smooth bright groove-erased discs (mechanics stamp).
+- **Main verification:** read images/report; accepted as sole visual score. **PARTY DECISION (fix 2 conflict):** vision TOP fix 2 requires changing the sand system (grain/glint, groove shading, object depression stamp radius) which is explicitly forbidden in the Art Correction Pass ("Sand patterns are strongest — do not touch the sand system except A1's texture contrast"; mechanics parked). Therefore **top fix 2 is BLOCKED by pass constraints and not implemented**; only top fixes 1 and 3 are implemented, one commit each. This judgment is logged rather than violating the sand/mechanics freeze.
+
+### A4a - PASS: Vision fix 1 — smooth stone + fuzzy moss mats (top fix 1)
+- **Changes:** `src/procedural.ts` `createStoneTextures`: removed crack darkening from albedo (`dark` now gentle n1/n2 clouds), endpoints (138,141,144)->(118,121,125) within spec family, speckle cut 65% (`5/2.5` vs 15/7), mineral fleck deltas 6/5/2 vs 13/11/5 near-neutral, faint lichen 0.16, pore darkening 0.9, crack height cue cut 0.62->0.14, normal derivative 3.8->1.9, roughness map `0.9 ± 0.06` (0.84-0.96; material roughness 1); `src/objects.ts`: stone normalScale base 1.9->1.15 and rock normalStrength factor 1.25->0.65; `rockMoss` roughness 1.0; rock moss mats **347-466 tiny overlapping micro-tufts/rock** (`round(300+moss*180)`, 4-6 compact mats on upward faces normal.y>0.55, SphereGeometry 6x4 35v/48t, 4-10 mm wide, 1.5-3.5 mm proud, #5f7a45-#74905a with 18% #8fa35f sunlit tips); ground moss noise-eroded irregular outline (replaced scalloped 3/5/8 harmonic boundary), base pad 6.8 mm single / 4.6-6.2 mm twin, clumps 4.4-9.4 mm wide 4.4-9.2 mm tall, audit top 0.011/0.010 m; contact shadow opacity 1.0.
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![A4 before close-up rock](screenshots/look-A4-before-noon-closeup-rock.png)
+![A4a after close-up rock](screenshots/look-A4a-after-noon-closeup-rock.png)
+
+- **Visual change:** rock close-up loses black worm-vein/crushed-foil contrast and wet-glisten bump; reads as smooth weathered grey stone with gentle tonal clouds, subtle pores, and compact green moss mats; ground moss patch loses scalloped flower edge, becomes denser/lumpier ~10-11 mm cushion with grounded contact ring.
+- **FPS per fix:** A4-before look harness 95.0 top / 92.8 low -> A4a-after **94.4 top / 91.0 low** (-0.6/-1.8, cumulative >=90); selftest Idle 94.3 FPS / raking 94.8 FPS; build PASS (JS 738.36 kB); selftest **114/114**; zero errors.
+- **Verdict:** PASS (top fix 1 only). Commit `A4a: ...`.

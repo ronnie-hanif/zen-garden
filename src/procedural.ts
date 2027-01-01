@@ -572,37 +572,38 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       const veinA = Math.pow(clamp01(1 - Math.abs(tileFbm(u, v, 5, 4, seed + 17) * 2 - 1) * 2.6), 6);
       const veinB = Math.pow(clamp01(1 - Math.abs(tileFbm(u, v, 11, 3, seed + 43) * 2 - 1) * 2.8), 8);
       const crack = clamp01(veinA * 0.9 + veinB * 0.55 + smoothstep(0.72, 0.9, n2) * 0.14);
-      // Base stone grey with darker slate crevices (ART SPEC #8a8d90 base, #6f7276 dark,
-      // #7d8b6a mossy tint); cracks push into charcoal crevices like Frame 1's boulder.
-      const dark = clamp01((n2 - 0.42) * 1.65 + (n1 - 0.5) * 0.7 + crack * 0.39);
-      let r = lerp(138, 114, dark);
-      let g = lerp(141, 118, dark);
-      let b = lerp(144, 122, dark);
-      // Per-channel mineral flecks (quartz / feldspar / iron) + fine tonal grain.
-      let speck = (n3 - 0.5) * 15 + (pore - 0.5) * 7;
+      // Smooth weathered stone like Frame 1: gentle low-frequency tonal clouds within
+      // #6f7276..#8a8d90, no dark worm-vein albedo; fracture network survives only as a
+      // very shallow height cue for the normal map.
+      const dark = clamp01((n2 - 0.42) * 1.15 + (n1 - 0.5) * 0.55);
+      let r = lerp(138, 118, dark);
+      let g = lerp(141, 121, dark);
+      let b = lerp(144, 125, dark);
+      // Fine grain/speckle cut ~65% (soft mineral flecks only, no high-contrast pits).
+      let speck = (n3 - 0.5) * 5 + (pore - 0.5) * 2.5;
       if (mineral < 0.032) {
-        speck += 13;
-        r *= 0.995;
-        g *= 1.01;
-        b *= 1.03;
+        speck += 6;
+        r *= 0.998;
+        g *= 1.005;
+        b *= 1.012;
       } else if (mineral > 0.966) {
-        speck -= 11;
-        r *= 0.965;
-        g *= 0.95;
-        b *= 0.93;
+        speck -= 5;
+        r *= 0.985;
+        g *= 0.978;
+        b *= 0.968;
       } else if (mineral > 0.928) {
-        speck += 5;
-        r *= 1.03;
-        g *= 0.995;
-        b *= 0.94;
+        speck += 2;
+        r *= 1.015;
+        g *= 0.998;
+        b *= 0.97;
       }
       r += speck;
-      g += speck * 0.97;
-      b += speck * 0.92;
-      // Sparse pale sage lichen crusts in the crevices.
-      const lichen = smoothstep(0.84, 0.93, hash2(x, y, seed + 61)) * smoothstep(0.35, 0.7, n1) * 0.32;
-      r = lerp(r, 156, lichen);
-      g = lerp(g, 164, lichen);
+      g += speck * 0.98;
+      b += speck * 0.94;
+      // Faint low-frequency sage lichen wash.
+      const lichen = smoothstep(0.86, 0.95, hash2(x, y, seed + 61)) * smoothstep(0.38, 0.72, n1) * 0.16;
+      r = lerp(r, 150, lichen);
+      g = lerp(g, 157, lichen);
       b = lerp(b, 134, lichen);
       // Mossy mineral tint pooled in low-frequency patches.
       const moss = clamp01((n1 - 0.53) * 3.4) * mossy;
@@ -610,7 +611,7 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       g = lerp(g, 139, moss);
       b = lerp(b, 106, moss);
       if (pore < 0.03) {
-        const k = 0.78;
+        const k = 0.9;
         r *= k;
         g *= k;
         b *= k;
@@ -620,15 +621,15 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       imgA.data[p + 1] = Math.max(0, Math.min(255, g));
       imgA.data[p + 2] = Math.max(0, Math.min(255, b));
       imgA.data[p + 3] = 255;
-      heights[i] = n1 * 0.38 + n2 * 0.62 + n3 * 0.44 + (pore - 0.5) * 0.24 - crack * 0.62 + lichen * 0.08;
+      heights[i] = n1 * 0.32 + n2 * 0.52 + n3 * 0.12 + (pore - 0.5) * 0.06 - crack * 0.14 + lichen * 0.03;
     }
   }
   const at = (x: number, y: number): number => heights[((y + H) % H) * W + ((x + W) % W)];
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
-      const dx = (at(x + 1, y) - at(x - 1, y)) * 3.8;
-      const dy = (at(x, y + 1) - at(x, y - 1)) * 3.8;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 1.9;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 1.9;
       let nx = -dx;
       let ny = dy;
       let nz = 1;
@@ -643,7 +644,7 @@ export function createStoneTextures(seed = 3, mossy = 0.12): StoneTextures {
       imgN.data[p + 3] = 255;
       const u = x / W;
       const v = y / H;
-      const rv = clamp01(0.68 + (tileFbm(u, v, 8, 3, seed + 211) - 0.5) * 0.5 + (hash2(x, y, seed + 9) - 0.5) * 0.14);
+      const rv = clamp01(0.9 + (tileFbm(u, v, 8, 3, seed + 211) - 0.5) * 0.12 + (hash2(x, y, seed + 9) - 0.5) * 0.04);
       imgR.data[p] = Math.round(rv * 255);
       imgR.data[p + 1] = Math.round(rv * 255);
       imgR.data[p + 2] = Math.round(rv * 255);
