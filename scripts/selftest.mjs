@@ -127,7 +127,15 @@ async function main() {
   });
   const baseUrl = `http://127.0.0.1:${PORT}/`;
 
-  const launchArgs = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--use-angle=d3d11'];
+  // Local (Windows/D3D11) uses --use-angle=d3d11. CI has no GPU: when ZEN_CI_WEBGPU=1
+  // is set, request SwiftShader software WebGPU/ANGLE instead so the WebGPU boot checks
+  // can still run on ubuntu-latest.
+  const launchArgs = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'];
+  if (process.env.ZEN_CI_WEBGPU === '1') {
+    launchArgs.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-gl=angle');
+  } else {
+    launchArgs.push('--use-angle=d3d11');
+  }
   const browser = await chromium.launch({ headless: true, executablePath, args: launchArgs });
   const consoles = [];
   try {
