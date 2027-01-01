@@ -91,13 +91,6 @@ function getMaterials(): Materials {
 
   const mossTex = createMossTextures(11);
   const mossAlpha = createMossAlphaTexture(11);
-  const mossMap = mossTex.map.clone();
-  const mossNormal = mossTex.normalMap.clone();
-  const mossRough = mossTex.roughnessMap.clone();
-  for (const t of [mossMap, mossNormal, mossRough]) {
-    t.repeat.set(2, 2);
-    t.needsUpdate = true;
-  }
   const woodTex = createWoodTextures(23);
   const bambooTex = createBambooTextures(41);
 
@@ -119,6 +112,23 @@ function getMaterials(): Materials {
   const woodRough = woodTex.roughnessMap.clone();
   woodRough.repeat.set(1.6, 1.3);
   woodRough.needsUpdate = true;
+
+  // T2 moss asset set: ambientCG Moss002 1K PBR (CC0, CREDITS.md) loaded locally from
+  // public/textures/moss (copied into dist). Applied to the moss-patch cushion/satellite
+  // material AND the rock-moss-mat / clump material ONLY; foliage keeps its procedural
+  // mossTex maps (out of T2 scope). Repeat 2.4x, aniso 8 so the grain reads at ~0.3 m.
+  const mossTexLoader = new THREE.TextureLoader();
+  const mossAlbedo = mossTexLoader.load('./textures/moss/moss002_color.jpg');
+  mossAlbedo.colorSpace = THREE.SRGBColorSpace;
+  const mossNormal = mossTexLoader.load('./textures/moss/moss002_normal.jpg');
+  const mossRoughness = mossTexLoader.load('./textures/moss/moss002_roughness.jpg');
+  for (const tex of [mossAlbedo, mossNormal, mossRoughness]) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2.4, 2.4);
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+  }
 
   const water = new THREE.MeshPhysicalMaterial({
     color: '#7fa8b8',
@@ -148,28 +158,30 @@ function getMaterials(): Materials {
     stoneRoof: stoneMaterial(3, 0.3, THREE.DoubleSide),
     stoneBasin: stoneMaterial(17, 0.32, THREE.DoubleSide),
     moss: new THREE.MeshStandardMaterial({
-      map: mossMap,
+      map: mossAlbedo,
       normalMap: mossNormal,
-      normalScale: new THREE.Vector2(2.5, 2.5),
-      roughnessMap: mossRough,
-      roughness: 1,
+      normalScale: new THREE.Vector2(1.9, 1.9),
+      roughnessMap: mossRoughness,
+      roughness: 1.0,
       metalness: 0,
       // Two-tone green comes from geometry vertex colours; alphaMap + alphaTest gives the
       // torn, irregular fringe (muted sage/olive palette per the Ethereal direction).
-      color: '#cfd0c2',
+      // Moss002 CC0 albedo is a bright green; the warm-cream tint desaturates it into the
+      // darker ART SPEC moss family (#5f7a45-#74905a).
+      color: '#d6ceb4',
       vertexColors: true,
       alphaMap: mossAlpha,
       alphaTest: 0.38,
       side: THREE.DoubleSide,
     }),
     rockMoss: new THREE.MeshStandardMaterial({
-      map: mossTex.map,
-      normalMap: mossTex.normalMap,
-      normalScale: new THREE.Vector2(2.2, 2.2),
-      roughnessMap: mossTex.roughnessMap,
+      map: mossAlbedo,
+      normalMap: mossNormal,
+      normalScale: new THREE.Vector2(1.8, 1.8),
+      roughnessMap: mossRoughness,
       roughness: 1.0,
       metalness: 0,
-      color: '#c9cbbd',
+      color: '#c9c3aa',
     }),
     mossContact: new THREE.MeshBasicMaterial({
       map: createContactShadowTexture(),

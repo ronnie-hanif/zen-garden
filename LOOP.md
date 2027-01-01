@@ -1437,3 +1437,31 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 
 - **FPS per loop:** T1-before look harness 95.6 top / 95.6 low -> T1-after **95.9 top / 95.8 low** (+0.3/+0.2; cumulative >=90); selftest Idle 95.3 FPS / raking 94.1 FPS; zero errors.
 - **Verdict:** PASS — blind reviewer prefers B (after) 3.5 vs A (before) 2 for Stone PBR; CREDITS.md included; commit `T1: ...`.
+
+### T2 - TARGET (written before asset download/code)
+- **Loop:** T2 (MOSS — CC0 moss/ground-cover textures for rock moss mats and moss patches, replacing procedural moss speckle/clumps if texture reads softer).
+- **Asset plan:** ambientCG **Moss002** 1K-JPG (`https://ambientcg.com/get?file=Moss002_1K-JPG.zip`; source page https://ambientcg.com/a/Moss002; ambientCG CC0 1.0 Universal verified). Extract Color + NormalGL + Roughness to `public/textures/moss/moss002_{color,normal,roughness}.jpg` (1K local loading); CREDITS.md entry added in same commit; zip kept out of repo.
+- **Code scope:** `src/objects.ts` moss materials only (`moss` for cushions/satellites, `rockMoss` for rock moss mats + clump material) — load Moss002 maps with TextureLoader (albedo SRGB, RepeatWrapping, anisotropy 8, repeat ~2.2, normalScale ~1.8, roughness 1), keep geometry/clump counts/contact shadow/alpha fringe/palette direction; tint material/instance colours darker desaturated sage so bright CC0 moss lands in #5f7a45-#74905a/#8fa35f family. No rock/sand/branch/mechanics changes; other materials untouched.
+- **Strata pair (Texture code work):** @strata-coder writer (`src/objects.ts` moss material wiring only) + @strata-reviewer read-only code review (disjoint: `src/procedural.ts` moss/contact helpers, `scripts/selftest.mjs` moss audit bounds w0.400/top<=0.015, `scripts/look-shots.mjs` proof camera) in ONE parallel block; gates after both idle.
+- **Before/after proof:** production `look-T2-before-noon-{closeup-rock,closeup-moss,top-clean,low-clean}` vs `look-T2-after-noon-*` same camera/garden embedded in LOOP.md; confirm texture loads locally, no console errors.
+- **Gate:** build PASS; selftest **114/114** (moss audit w0.400 top<=0.015); look FPS >= 90 / floor 55; zero errors; CREDITS.md entry; commit `T2: ...`.
+
+#### T2 pair cycle - D23 / D24 (invoked together in ONE parallel block)
+- **D23 - `@strata-coder` (writer, `src/objects.ts` ONLY):** session `ses_d3155dccaffefPH4yqPu2rG99V`, completed. Loaded Moss002 albedo/normal/roughness once via TextureLoader (`./textures/moss/...`, SRGB albedo, RepeatWrapping repeat 2.4, aniso 8, needsUpdate); applied to `moss` (normalScale 1.9, roughness 1, color `#d6ceb4`, preserved alphaMap/vertexColors/DoubleSide) and `rockMoss` (normalScale 1.8, roughness 1, color `#c9c3aa`, no vertexColors); removed dead procedural mossMap clones; foliage/Rock058/other materials/geometry untouched. No gates/git.
+- **D24 - `@strata-reviewer` (read-only CODE review only, no images):** session `ses_d3155dcc9ffe8XC2vZZoxrbmKp`, completed. **No correctness bugs in scope; PASS with RISKS.** Confirmed moss selftest bounds `scripts/selftest.mjs:589-593` (w≈0.4 ±0.004, top <=0.015) depend on geometry untouched (yes); procedural alpha/contact/moss helpers remain exported (unchanged); look-shots production/preview/fixed cameras; vite base './' supports public local assets. Risks noted: BrushStamp runtime extra fields pre-existing; harness doesn't hard-assert FPS/HUD selectors (main verifies manually each run); camera-distance header mismatch (closeup-rock center distance ~0.64 m ⇒ ~0.36 m surface viewing distance, closeup-moss ~0.34 m; same camera for before/after so proof valid). No edits/builds.
+- **Main verification:** diff read; `public/textures/moss/{color,normal,roughness}` sizes 5.0 MB; CREDITS entry added; build PASS (JS 733.94 kB, public assets copied to dist); look harness 11/11, errors [], T2-before 93.2 top / 94.1 low -> T2-after **95.5 top / 95.0 low**; selftest **114/114**, Idle 94.6 / raking 94.4 FPS; moss audit w0.400 top0.011/0.010.
+
+### T2 - PASS: CC0 Moss002 PBR on rock moss mats + moss patches (softer moss)
+- **Asset:** ambientCG Moss002 1K-JPG — Color + NormalGL + Roughness -> `public/textures/moss/moss002_{color,normal,roughness}.jpg` (1.84 + 2.40 + 0.73 = 4.96 MB shipped; source zip 10.4 MB kept out of repo); CREDITS.md entry (source https://ambientcg.com/a/Moss002, CC0 1.0 Universal, 2026-12-31, files produced). Total downloaded-asset weight ~8.82 MB / 75 MB; local load only, no CDN; production screenshots confirm textures loaded with zero errors.
+- **Code:** `src/objects.ts` only — Moss002 maps applied to `moss` and `rockMoss` materials, muted warm-sage tints (#d6ceb4/#c9c3aa), normalScale 1.9/1.8, roughness 1, repeat 2.4; geometry/clumps/contact shadow/alpha fringe/Rock058/foliage/mechanics untouched.
+- **Before/after close-up pairs (same camera, same hero garden, Noon, production build):**
+
+![T2 before close-up moss](screenshots/look-T2-before-noon-closeup-moss.png)
+![T2 after close-up moss](screenshots/look-T2-after-noon-closeup-moss.png)
+
+![T2 before close-up rock](screenshots/look-T2-before-noon-closeup-rock.png)
+![T2 after close-up rock](screenshots/look-T2-after-noon-closeup-rock.png)
+
+- **Visual change:** ground moss patch loses synthetic crumpled texture for fine softer CC0 moss grain; moss clumps read rounder/softer dark olive with less hard pebble contrast; rock moss mats blend more organically against the Rock058 boulder; dimensions/alpha fringe/contact shadow preserved. Texture reads softer → kept.
+- **FPS per loop:** T2-before 93.2 top / 94.1 low -> T2-after **95.5 top / 95.0 low** (+2.3/+0.9; cumulative >=90); selftest Idle 94.6 FPS / raking 94.4 FPS; build PASS; selftest **114/114**; zero errors.
+- **Verdict:** PASS (CREDITS.md updated; Strata pair D23/D24 logged 2 tasks same parallel block).
