@@ -1687,3 +1687,10 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Implementation:** `src/objects.ts` only — re-enabled `rock058_roughness.jpg` roughness map with 0.84 scalar, normalScale factor 0.34 -> 0.60, kept T4 grey albedo/color/vertexColors/moss wash; all other objects untouched.
 - **Proof:** before/after `screenshots/look-P2-before-noon-*` vs `look-P2-after-noon-*`; blind A/B pair above (Stone PBR +0.5, Overall +0.5, Groove tie, prefers B).
 - **Verdict:** PASS. D40/D41 pair logged 2 parallel tasks, verified yes; blind scorer @vision-reviewer only. **POLISH PASS P1-P2 COMPLETE — STOP after P2 (next is player's playtest, no further loops).**
+
+---
+
+## GITHUB PUSH (player request, Jan 1 2027)
+- Remote `origin` = `https://github.com/ronnie-hanif/Zen-garden` (private repo, empty before push); pushed branch `master` (HEAD `a5d9e80` at push time) with `git push -u origin master`; `git ls-remote` confirms `refs/heads/master` = `a5d9e80319398d45cdabfeaca3c764ab7b7c8f59`; `gh repo view` shows default branch `master`, pushedAt 2027-01-01T05:31:17Z.
+- Not pushed: pre-existing modified `AGENTS.md` and untracked `.opencode/agent/vision-reviewer.md`, `opencode.json` (left untouched/uncommitted as before).
+- Vercel deploy still BLOCKED (needs player `vercel login`).
