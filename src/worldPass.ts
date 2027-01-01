@@ -19,9 +19,6 @@ export interface WorldPassTextureSet {
   soil: THREE.Texture;
   /** Wooden engawa deck / wall-post albedo. */
   wood: THREE.Texture;
-  /** CC0 foliage albedo + normal for textured hedges/conifers (O3). */
-  foliage?: THREE.Texture;
-  foliageNormal?: THREE.Texture;
 }
 
 /** Diagnostics: mesh/draw-call counts and flora counts. */
@@ -194,54 +191,12 @@ function woodMaterial(woodTex: THREE.Texture): THREE.MeshStandardMaterial {
 }
 
 /** Foliage material: simple colour, no texture map (the passed set has no foliage albedo). */
-function foliageMaterial(color: string, map?: THREE.Texture, normalMap?: THREE.Texture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({
+function foliageMaterial(color: string): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.88,
+    roughness: 0.85,
     metalness: 0,
   });
-  if (map) m.map = prepTexture(map, [6, 6], 0);
-  if (normalMap) {
-    m.normalMap = prepTexture(normalMap, [6, 6], 0);
-    m.normalScale.set(0.85, 0.85);
-  }
-  return m;
-}
-
-/** Irregular noise-displaced ellipsoid mass (real-world radii rx/ry/rz metres, seed deterministic). */
-function blobGeometry(rx: number, ry: number, rz: number, seed: number): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(1, 12, 8);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const n =
-      0.12 * Math.sin(x * 4.1 + seed) * Math.cos(z * 3.7 + seed * 0.7) +
-      0.07 * Math.sin(y * 6.3 + seed * 1.3) +
-      0.05 * Math.cos(x * 7.7 + y * 5.1 + z * 4.9 + seed);
-    const k = 1 + n;
-    pos.setXYZ(i, x * rx * k, y * ry * k, z * rz * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Irregular ruffle-displaced cone tier for conifers (base radius r, height h, seed deterministic). */
-function coniferTierGeometry(r: number, h: number, seed: number): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(r, h, 9, 3);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const ang = Math.atan2(z, x);
-    const yn = y / h + 0.5; // 0 base .. 1 apex
-    const k = 1 + 0.16 * Math.sin(ang * 4 + seed) * (1 - yn) + 0.1 * Math.sin(yn * 9 + seed * 1.7) * (1 - yn * 0.5);
-    pos.setXYZ(i, x * k, y, z * k);
-  }
-  g.computeVertexNormals();
-  return g;
 }
 
 // ---------------------------------------------------------------------------
@@ -553,26 +508,19 @@ function buildEngawaDeck(woodMat: THREE.MeshStandardMaterial): THREE.Mesh {
 function buildHedges(foliageMat: THREE.MeshStandardMaterial): THREE.Mesh {
   const rnd = mulberry32(505); // deterministic hedge scatter seed
   const geos: THREE.BufferGeometry[] = [];
-  // O3: 5 irregular layered hedge masses (each 2-3 overlapping noise-displaced ellipsoids,
-  // 2.2-3.2 m wide x 1.3-1.8 m tall x ~0.7 m deep) instead of flat slabs.
+  // Five hedge slabs, each 2.2–3.2 m wide, 1.3–1.8 m tall, 0.6 m deep.
   for (let i = 0; i < 5; i++) {
-    const w = HEDGE_MIN_W + rnd() * (HEDGE_MAX_W - HEDGE_MIN_W);
-    const h = HEDGE_MIN_H + rnd() * (HEDGE_MAX_H - HEDGE_MIN_H);
-    const x = -4 + (i + 0.5) * 1.7 + (rnd() - 0.5) * 0.5;
-    const lobes = 3;
-    for (let j = 0; j < lobes; j++) {
-      const rx = w * (0.26 + rnd() * 0.1);
-      const ry = h * (0.36 + rnd() * 0.12);
-      const rz = 0.32 + rnd() * 0.12;
-      const g = blobGeometry(rx, ry, rz, 505 + i * 13 + j * 7);
-      const ox = (j - 1) * w * 0.27 + (rnd() - 0.5) * 0.3;
-      const oy = ry * (0.82 + rnd() * 0.15);
-      const oz = HEDGE_Z + (rnd() - 0.5) * 0.35;
-      g.translate(x + ox, oy, oz);
-      geos.push(g);
-    }
+    const w = HEDGE_MIN_W + rnd() * (HEDGE_MAX_W - HEDGE_MIN_W); // 2.2–3.2 m wide
+    const h = HEDGE_MIN_H + rnd() * (HEDGE_MAX_H - HEDGE_MIN_H); // 1.3–1.8 m tall
+    const d = 0.6; // 0.6 m deep hedge slab
+    // x spread across the back run (-4 .. 4), z at HEDGE_Z (-4.8).
+    const x = -4 + rnd() * 8;
+    const g = new THREE.BoxGeometry(w, h, d); // w x h x 0.6 m hedge slab
+    // Centre y so the base sits on the ground (y = 0) and the top lands at h.
+    g.translate(x, h / 2, HEDGE_Z);
+    geos.push(g);
   }
-  const merged = mergeGeometries(geos); // merge irregular hedge blobs -> one draw call
+  const merged = mergeGeometries(geos); // merge 5 hedges → one geometry, one draw call
   const m = new THREE.Mesh(merged, foliageMat);
   m.name = 'hedges';
   m.castShadow = true;
@@ -596,19 +544,16 @@ function buildConifers(foliageMat: THREE.MeshStandardMaterial): THREE.Mesh {
     [5.2, -5.4, 3.6],  // 3.6 m tall layered conifer, back-right beyond wall
   ];
   const geos: THREE.BufferGeometry[] = [];
-  for (let si = 0; si < specs.length; si++) {
-    const [x, z, h] = specs[si];
-    // O3: 4 irregular noise-displaced ruffled cone tiers per conifer (no smooth primitives).
+  for (const [x, z, h] of specs) {
+    // Three stacked cone tiers per conifer: lower 0.5h tall, mid 0.38h, top 0.28h.
     const tiers: Array<[number, number, number]> = [
-      [h * 0.27, h * 0.48, h * 0.24],
-      [h * 0.22, h * 0.4, h * 0.48],
-      [h * 0.16, h * 0.32, h * 0.7],
-      [h * 0.11, h * 0.26, h * 0.87],
+      [h * 0.24, h * 0.5, h * 0.25],      // base radius 0.24h, tier height 0.5h, centre y 0.25h
+      [h * 0.18, h * 0.38, h * 0.55],     // mid tier
+      [h * 0.12, h * 0.28, h * 0.84],     // top tier
     ];
-    for (let ti = 0; ti < tiers.length; ti++) {
-      const [r, th, cy] = tiers[ti];
-      const g = coniferTierGeometry(r, th, 606 + si * 11 + ti * 5);
-      g.translate(x + (ti % 2 === 0 ? 0.05 : -0.05), cy, z);
+    for (const [r, th, cy] of tiers) {
+      const g = new THREE.ConeGeometry(r, th, 7); // layered cone tier, metres
+      g.translate(x, cy, z);
       geos.push(g);
     }
   }
@@ -711,9 +656,7 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   const soilMat = soilMaterial(textures.soil);
   const pavingMat = pavingMaterial(textures.paving);
   const woodMat = woodMaterial(textures.wood);
-  const foliageMat = foliageMaterial('#5f7a45'); // moss/fern ground flora tint
-  // O3: hedges/conifers use real CC0 Leaf001 albedo + normal (textured foliage, not bare colour).
-  const floraMat = foliageMaterial('#e6efd6', textures.foliage, textures.foliageNormal);
+  const foliageMat = foliageMaterial('#5f7a45'); // moss base tint, real-world scale below
 
   // W1: perimeter ground — soil base slab, flagstone apron strips, stepping stones.
   root.add(buildSoilBase(soilMat));
@@ -732,9 +675,9 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   root.add(buildMossTufts(foliageMat));
   root.add(buildFernCards(foliageMat));
 
-  // W3/O3: background flora — textured irregular hedges, conifers, ONE hero cherry/maple.
-  root.add(buildHedges(floraMat));
-  root.add(buildConifers(floraMat));
+  // W3: background flora — hedges, conifers, ONE hero cherry/maple.
+  root.add(buildHedges(foliageMat));
+  root.add(buildConifers(foliageMat));
   const heroTrunkMat = foliageMaterial('#5a4230'); // pine trunk tone
   const heroBlossomA = foliageMaterial(BLOSSOM_A); // blossom pink #e8b4c4
   const heroBlossomB = foliageMaterial(BLOSSOM_B); // softer blossom tint #f2d4d9
@@ -762,15 +705,8 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
     golden: '#f6d8c4',
     moonlit: '#d6bcc6',
   };
-  const floraTint: Record<LightingPreset, string> = {
-    morning: '#eaf5de',
-    noon: '#ffffff',
-    golden: '#fff2da',
-    moonlit: '#aebfae',
-  };
   const update = (preset: LightingPreset): void => {
     foliageMat.color.set(foliageTint[preset]);
-    floraMat.color.set(floraTint[preset]);
     heroBlossomA.color.set(blossomTintA[preset]);
     heroBlossomB.color.set(blossomTintB[preset]);
   };

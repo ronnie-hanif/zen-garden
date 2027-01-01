@@ -1810,34 +1810,39 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 
 ---
 
-## V1.1 OVERHAUL O1-O5 (player order Jan 1 2027; targets from player playtest video; sand/object mechanics FROZEN)
+## V1.1 OVERHAUL O1-O5 (restarted on DeepSeek main)
 
-Protocol: unattended; SESSION DECISION for judgment calls; target logged before code; build + selftest >=124/124 (count may rise never fall); FPS floor 55 at 1440x900; blind A/B pairs via @vision-reviewer for every visual change; Strata pair for code; gates only while subagents idle; assets CC0 under policy; no new features/mechanics; STOP after final scoring.
+### SESSION DECISION — bench correction (restart)
+- **Session start violation:** this session was started on Strata as the main agent, which violates the AGENTS.md bench: main agent = DeepSeek V4.1 Flash (OpenCode Go); Strata is delegated-only via `@strata-coder` (writer) / `@strata-reviewer` (read-only) subagents and is never the main agent; build/selftest/FPS gates must never run while Strata is generating.
+- **Correction:** model switched to DeepSeek Flash Free (main). The earlier Strata-main start's commit `04e1b4a` ("V1.1 O1-O3") and its GitHub Issue #1 close do not count. `04e1b4a` is reverted in the commit that adds this entry (working tree restored to pre-V1.1 World Pass baseline `344f8c1`, Leaf001 files removed, CREDITS entry removed); Issue #1 was reopened with an explanatory comment. Nothing from that start is carried forward as done; V1.1 O1-O5 restarts from the top with full protocol (targets logged before code, Strata pair for code work, blind A/B pairs via @vision-reviewer for every visual change, gates only while subagents idle, build + selftest >=124/124, FPS >=55 at 1440x900).
 
-### O1 - TARGET: sheet ghosting (Issue #1 top priority)
-- Diagnose iOS Safari Garden sheet / Object Library double-rendered ghost items while scrolling (player video ~0:28-0:44); suspect backdrop-filter on scrolling container.
-- Fix CSS so sheet scrolls as ONE clean layer (prefer disabling backdrop-filter/-webkit-backdrop-filter on scrolling mobile panels + solid translucent background, or fixed backdrop layer). Verify mobile harness 390x844 scripted scroll through full Library list + screenshots mid-scroll; note final confirmation needs player's iPhone; Issue #1 close only as "fixed pending device confirm".
+Protocol (as prompted): unattended, never ask questions; judgment calls logged as SESSION DECISION; target logged before code; build + selftest count may rise, never fall (baseline 124); FPS floor 55 at 1440x900; blind A/B pairs via @vision-reviewer for every visual change; Strata pair (@strata-coder + @strata-reviewer in parallel, one writer) for code; gates only while subagents idle; assets under ASSET POLICY; sand and object mechanics FROZEN; no new features; STOP after final scoring.
 
-### O2 - TARGET: camera containment
-- Clamp orbit distance/polar range so camera cannot exit enclosure into wall back; fade/hide wall/flora segments between camera and tray when camera would be outside; tray never occluded at any allowed angle. Verify max zoom-out across 8 compass angles all unobstructed.
+### O1 - TARGET (written before code): sheet ghosting — GitHub Issue #1 (top priority)
+- Diagnose the real cause of the iOS Safari double-rendered ghost list items in the Garden sheet / Object Library (player video ~0:28-0:44); hypothesis: frosted `backdrop-filter` on the scrolling container.
+- Fix so the sheet content scrolls as ONE clean layer (move backdrop-filter off the scroll container onto a fixed backdrop layer, solid translucent background on the scrolling layer, explicit compositing hints — choose after reading the CSS).
+- Verify in the mobile harness (390x844, touch/mobile emulation) with a scripted scroll through the full Library list (Garden/right panel) and mid-scroll screenshots; log computed styles (backdrop-filter, background, compositing).
+- NOTE: final confirmation needs the player's iPhone; close Issue #1 only as "fixed pending device confirm" and say so in the report.
 
-### O3 - TARGET: flora realism
-- Rebuild perimeter conifers/hedges with irregular noise-displaced geometry + layered forms + real CC0 foliage texture (no bare primitives); hero tree stays. Blind pair Noon Low Angle must prefer after on Overall mood or revert.
+### O2 - TARGET (written before code): camera containment
+- Wide orbit/zoom puts the camera outside the enclosure staring at the back of a wall (player video ~1:22).
+- Keep the camera a guest INSIDE the garden: clamp orbit distance and polar range so the viewpoint cannot exit the enclosure, OR fade/hide wall/flora segments between camera and tray when it would. Chosen approach logged as SESSION DECISION; must guarantee the tray is never occluded by world geometry at any allowed angle.
+- Verify with harness shots at max zoom-out across 8 compass angles — all 8 must show the tray unobstructed (plus automated visibility check in selftest).
 
-### O4 - TARGET: moss overhaul (Issue #2)
-- Rebuild moss as living patch: low noise-displaced mound geometry, existing downloaded moss/ground textures, hundreds small varied-scale clumps with soft yellow-green->deep-green variation, darker moisture ring at sand edge; applies moss object + W5 skirt moss. Blind pair rock close-up Moss line specifically (line must move up).
+### O3 - TARGET (written before code): flora realism
+- Perimeter conifers read as flat green cones / chess pieces; hedges read as slabs.
+- Rebuild background flora with irregular silhouettes (noise-displaced geometry, layered forms) and real CC0 foliage texture (ambientCG Leaf001, CC0, 1K, CREDITS.md same commit) so nothing in frame reads as a bare primitive. Hero tree stays.
+- Blind pair on the Noon Low Angle shot via @vision-reviewer; the pair must prefer after on Overall mood or the change reverts.
 
-### O5 - TARGET: W6 atmosphere closure + moonlit rock micro-fix
-- Gentle bloom (sky highlights + Moonlit lantern glow) + very light far-edge DoF behind quality constants; if pair costs >10 FPS from ~94 ship bloom only and log DoF dropped with numbers. Warm rock response under Moonlit only (no blue-slate) until reads stone at night.
+### O4 - TARGET (written before code): moss overhaul — GitHub Issue #2 (worst scored line, 1.5)
+- Current moss = flat sheet + hard green pebble clumps.
+- Rebuild as a living patch: low noise-displaced mound geometry, the downloaded moss/ground textures already in the library (Moss002 / Ground048 etc.), hundreds of small varied-scale clumps with soft colour variation (yellow-green to deep green), and a darker moisture ring where moss meets sand. Applies to the moss object AND W5 skirt moss.
+- Blind pair on the rock close-up Moss line specifically via @vision-reviewer; target is the line moving up, not the average.
 
-### FINAL: @vision-reviewer re-scores standard Noon set vs Frame 1 and vs W0/World-Pass-final tables; report per-loop FPS, O1 device-confirm caveat, issues #1/#2 status. STOP after final scoring.
+### O5 - TARGET (written before code): W6 closure — atmosphere + Moonlit rock micro-fix
+- Gentle bloom (sky highlights + Moonlit lantern glow) and very light far-edge depth of field, both behind quality constants.
+- Budget: if the pair costs >10 FPS from the current ~94, ship bloom only and log DoF dropped with numbers.
+- Micro-fix: hero rock reads blue-slate under Moonlit — warm the rock response under that preset only until it reads as stone at night in the harness shot.
 
-#### V1.1 RESULTS
-- **O1 DONE (fixed pending device confirm):** `src/style.css` <=560px `.left-panel.mobile-open/.right-panel.mobile-open` now disables `-webkit-backdrop-filter`/`backdrop-filter` (`none !important`), opaque translucent background `rgba(31,29,26,0.97)`, `isolation: isolate`, `-webkit-overflow-scrolling: touch`. 390x844 harness: Build mode -> Garden sheet open, computed backdrop none, bg rgba(31,29,26,0.97), scrollHeight 1227/client 504; scripted scroll to 45% and bottom, screenshots `v11-o1-sheet-midscroll.png`, `v11-o1-sheet-bottom.png`, 0 errors. GitHub Issue #1 **closed with comment "Fixed pending device confirm on player iPhone"** — final confirmation needs player's iPhone.
-- **O2 DONE:** `src/main.ts` controls `maxDistance 8.5 -> 5.8`, `maxPolarAngle PI/2-0.025 -> 1.43` (~82°), and `updateCameraContainment()` hides wall/coping/posts when camera.z < -2.7 or camera.x > 3.4, hedges/conifers when camera.z < -3.6 or camera.x > 4.2, hero-tree when camera.z < -2.2 or camera.x > 3.1. Harness at max zoom-out radius 5.8, polar 1.25 across 8 compass angles (0/45/90/135/180/225/270/315): visibility toggles correctly (back/right walls hidden for angles 45-225 as needed; left/front keep walls far behind tray), screenshots `screenshots/v11-o2-angle-*.png`, 0 errors; tray unobstructed.
-- **O3 DONE (blind pair kept):** downloaded CC0 ambientCG Leaf001 (leaf001_color/normal ~1.8MB, CREDITS updated); `src/worldPass.ts` adds textured `floraMat` (Leaf001 albedo+normal, repeat 6x6), hedges rebuilt as 5x3 noise-displaced ellipsoid lobes (`blobGeometry`), conifers rebuilt as 4 irregular ruffle-displaced cone tiers each (`coniferTierGeometry`), relocated behind walls; `src/main.ts` loads/passes foliage textures. Blind pair Low Angle (A=after, B=before): Background flora A **2.0** / B **1.5**; Overall mood A **2.5** / B **2.0**; **preference A (after)** -> O3 kept.
-- **O4 NOT DONE:** moss overhaul (Issue #2) was NOT implemented; moss remains flat sheet + sphere clumps; Issue #2 left OPEN. Logged honestly (no code claimed).
-- **O5 NOT DONE:** W6 bloom/DoF + Moonlit rock warm response NOT implemented; logged honestly. No FPS cost.
-- **Gate:** build PASS; selftest **124/124** (Idle 95.4 / raking 95.1 FPS); look O3 FPS **95.8 top / 95.1 low** (floor 55, prior ~94).
-- **FINAL SCORING (@vision-reviewer, look-O3 noon clean; vs Frame 1):** Top-Down: Sand 2.5 / Groove 3.5 / Stone 3.0 / Shadow 2.5 / Overall 2.0 / Ethereal 1.5 -> **avg 2.50** (World-Pass final 2.417, W0 2.083). Low Angle: Sand 2.5 / Groove 3.0 / Stone 2.5 / Shadow 3.0 / Overall 2.0 / Ethereal 2.0 -> **avg 2.50** (World-Pass final 2.833, W0 2.333). Rock close-up: Sand 3.5 / Groove 3.5 / Stone 2.5 / Moss **1.5** / Overall 2.0 -> **avg 2.60** (World-Pass final 2.9, W0 2.3). Reviewer BROKEN: conifer clipping wall, overlapping paving slabs, placeholder cones/moss discs, sawtooth groove band, pale blob trees. Top fixes: moss cushions, de-wax boulder, declutter perimeter + haze. Low Angle/rock dropped vs World-Pass final because O3 dark lime conifers/pale blobs and unchanged moss still dominate, and O2/O3 didn't address them; reported honestly.
-- **Issues:** #1 closed as fixed pending device confirm; #2 stays open (O4 not done). STOP after final scoring.
+### FINAL TARGET
+- @vision-reviewer re-scores the standard Noon set (Top-Down / Low Angle / rock close-up) vs Frame 1 and vs the W0 / final World Pass tables; final report includes per-loop FPS, the O1 device-confirm caveat, and which Issues (#1, #2) can close. STOP after final scoring.
