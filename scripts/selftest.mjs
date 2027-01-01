@@ -140,6 +140,9 @@ async function main() {
   const launchArgs = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist'];
   if (process.env.ZEN_CI_WEBGPU === '1') {
     launchArgs.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-gl=angle');
+  } else if (process.env.ZEN_SELFTEST_SKIP_WEBGPU === '1') {
+    // CI has no GPU: use the fastest software WebGL path so forced-WebGL phases can run.
+    launchArgs.push('--use-gl=angle', '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox');
   } else {
     launchArgs.push('--use-angle=d3d11');
   }
