@@ -249,6 +249,10 @@ const RIDGE_RATIO: [number, number, number] = [1.3, 1.34, 1.42];
 
 /** Heightfield ambient occlusion strength derived from grooved/basin relief (troughs darker, ridges neutral). Tunable single constant. */
 const SAND_HEIGHTFIELD_AO_STRENGTH = 0.85;
+/** W4 sand micro-detail: tiled high-frequency roughness/glint sparkle strength (0 = off). */
+const SAND_MICRO_SPARKLE_STRENGTH = 0.85;
+/** Subtle ridge highlight lift added after the AO multiply (ridges only). */
+const SAND_RIDGE_HIGHLIGHT = 0.05;
 
 async function boot(): Promise<void> {
   const info = await createRenderer();
@@ -378,6 +382,55 @@ async function boot(): Promise<void> {
   // ── Sand heightfield mesh ─────────────────────────────────────────────
   const sandField = new SandField();
   const sandTex = createSandTextures();
+  // W4 sand micro-detail (shading layer only; heightfield/brush mechanics frozen): overlay
+  // tileable high-frequency micro-noise onto the procedural roughness map so individual
+  // grains catch the key light at grazing angles, and add a dense fine glint speckle layer
+  // on top of the sparse quartz glints. All deterministic; textures tile cleanly because
+  // the overlay is a per-pixel hash with uniform density across the tile edges.
+  {
+    const roughCanvas = sandTex.roughnessMap.image as unknown as HTMLCanvasElement;
+    const rctx = roughCanvas.getContext('2d');
+    if (rctx) {
+      const W = roughCanvas.width;
+      const H = roughCanvas.height;
+      const img = rctx.getImageData(0, 0, W, H);
+      let seed = 1234567;
+      const rnd = (): number => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let i = 0; i < img.data.length; i += 4) {
+        const r = rnd();
+        const v = img.data[i];
+        if (r < 0.06) img.data[i] = Math.max(20, v * (1 - 0.45 * SAND_MICRO_SPARKLE_STRENGTH));
+        else if (r > 0.94) img.data[i] = Math.min(250, v * (1 + 0.22 * SAND_MICRO_SPARKLE_STRENGTH));
+      }
+      rctx.putImageData(img, 0, 0);
+      sandTex.roughnessMap.needsUpdate = true;
+    }
+    const glintCanvas = sandTex.glintMap.image as unknown as HTMLCanvasElement;
+    const gctx = glintCanvas.getContext('2d');
+    if (gctx) {
+      const W = glintCanvas.width;
+      const H = glintCanvas.height;
+      gctx.save();
+      gctx.globalCompositeOperation = 'lighter';
+      gctx.fillStyle = '#fff3da';
+      let seed = 9876543;
+      const rnd = (): number => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let i = 0; i < 7000; i++) {
+        const x = Math.floor(rnd() * W);
+        const y = Math.floor(rnd() * H);
+        gctx.globalAlpha = (0.1 + rnd() * 0.5) * SAND_MICRO_SPARKLE_STRENGTH;
+        gctx.fillRect(x, y, 1, 1);
+      }
+      gctx.restore();
+      sandTex.glintMap.needsUpdate = true;
+    }
+  }
   const vertCount = SAND_NX * SAND_NZ;
   const positions = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
@@ -587,6 +640,10 @@ async function boot(): Promise<void> {
         cr += (RIDGE_RATIO[0] - cr) * ridgeMix;
         cg += (RIDGE_RATIO[1] - cg) * ridgeMix;
         cb += (RIDGE_RATIO[2] - cb) * ridgeMix;
+        // Subtle ridge highlight lift (ridges only; zero on flat sand and troughs).
+        cr += ridgeMix * SAND_RIDGE_HIGHLIGHT;
+        cg += ridgeMix * SAND_RIDGE_HIGHLIGHT;
+        cb += ridgeMix * SAND_RIDGE_HIGHLIGHT;
         // Troughs darken with the AO factor; ridges stay neutral (aoMul = 1 there). Clamp >= 0.
         cr *= aoMul;
         cg *= aoMul;
@@ -1135,6 +1192,82 @@ async function boot(): Promise<void> {
     refreshBuildHint();
   }
 
+  // ── W5 contact grounding: dark soil/moss skirt decals under placed objects ──
+  // One shared radial decal texture (soil core #342c22 -> mossy fringe #4a5a36 -> transparent edge,
+  // noisy broken rim so it blends into raked sand instead of a hard disc). The object's basin
+  // depression plus this soft skirt hides the sand-to-object seam for every object class.
+  let skirtMaterial: THREE.MeshStandardMaterial | null = null;
+  const getSkirtMaterial = (): THREE.MeshStandardMaterial => {
+    if (skirtMaterial) return skirtMaterial;
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const img = ctx.createImageData(size, size);
+      let seed = 424242;
+      const rnd = (): number => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const u = ((x + 0.5) / size) * 2 - 1;
+          const v = ((y + 0.5) / size) * 2 - 1;
+          const ang = Math.atan2(v, u);
+          const wobble = 1 + 0.11 * Math.sin(ang * 5 + 1.3) + 0.06 * Math.sin(ang * 11);
+          const r = Math.hypot(u, v) / wobble;
+          const i = (y * size + x) * 4;
+          if (r >= 1) {
+            img.data[i + 3] = 0;
+            continue;
+          }
+          const n = rnd();
+          const core = 1 - smoothstep(0.18, 0.72, r);
+          const soilR = 54 + n * 14;
+          const soilG = 45 + n * 12;
+          const soilB = 35 + n * 10;
+          const mossR = 74 + n * 30;
+          const mossG = 90 + n * 36;
+          const mossB = 54 + n * 22;
+          img.data[i] = mossR + (soilR - mossR) * core;
+          img.data[i + 1] = mossG + (soilG - mossG) * core;
+          img.data[i + 2] = mossB + (soilB - mossB) * core;
+          img.data[i + 3] = Math.round(235 * (1 - smoothstep(0.55, 1, r)) * (0.85 + n * 0.15));
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    skirtMaterial = new THREE.MeshStandardMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 1,
+      metalness: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    return skirtMaterial;
+  };
+  const addGroundSkirt = (group: THREE.Group, def: ReturnType<typeof getObjectDef>): void => {
+    if (!def) return;
+    // Moss patches sit flush and already carry a contact fringe; everything else gets a skirt.
+    if (def.id === 'moss-patch' || def.id === 'moss-twin') return;
+    // Real-world size: skirt diameter ≈ 3.3 x object footprint (extended soft soil/moss blend).
+    const radius = def.footprint * 1.65;
+    const decal = new THREE.Mesh(new THREE.CircleGeometry(radius, 28), getSkirtMaterial());
+    decal.name = 'contact-skirt';
+    decal.rotation.x = -Math.PI / 2;
+    decal.position.y = 0.004;
+    decal.renderOrder = 1;
+    decal.receiveShadow = true;
+    group.add(decal);
+  };
+
   function createPlacedGroup(data: PlacedObject): THREE.Group {
     const def = getObjectDef(data.type);
     if (!def) throw new Error(`Unknown object type ${data.type}`);
@@ -1144,6 +1277,7 @@ async function boot(): Promise<void> {
     group.scale.setScalar(data.scale);
     group.userData.objectId = data.id;
     group.userData.objectType = data.type;
+    addGroundSkirt(group, def);
     return group;
   }
 
