@@ -1,8 +1,10 @@
 # 禅 Zen Garden
 
-A calm, playable zen sand garden in the browser. Rake real displaced sand in a walnut tray, place rocks, a stone lantern, a pine bonsai, moss, a bamboo fence, a water basin, an arched bridge and stepping stones, then save named gardens to return to later. No score, no timer, no fail state, no backend, no external assets.
+**▶ Play it live: https://zen-garden-teal.vercel.app** — works on desktop and phone, no install, no account.
 
-Built with **Vite + TypeScript (strict) + Three.js r188**. Rendering uses Three's **WebGPURenderer** when a WebGPU adapter is available and falls back automatically to the classic **WebGLRenderer** otherwise. Every model is procedural geometry; every texture is procedural canvas noise. Nothing is downloaded at runtime.
+A calm, playable zen sand garden in the browser. Rake real displaced sand in a walnut tray, place rocks, a stone lantern, a pine bonsai, moss, a bamboo fence, a water basin, an arched bridge and stepping stones, then save named gardens to return to later. No score, no timer, no fail state, no backend. All assets ship with the app; nothing is fetched at runtime.
+
+Built with **Vite + TypeScript (strict) + Three.js r188**. Rendering uses Three's **WebGPURenderer** when a WebGPU adapter is available and falls back automatically to the classic **WebGLRenderer** otherwise. Every model is procedural geometry. Most textures are procedural canvas noise; the rock, moss and sand surface PBR sets are CC0 textures from ambientCG, stored locally in `public/textures/` and credited in `CREDITS.md`. Nothing is downloaded at runtime.
 
 ---
 
@@ -18,7 +20,7 @@ npm run dev        # http://localhost:5173
 | `npm run dev` | Vite dev server on port **5173** (strict port). |
 | `npm run build` | Strict TypeScript check (`tsc --noEmit`) + production build to `dist/`. |
 | `npm run preview` | Serves the production `dist/` build on port **4173**. |
-| `npm run selftest` | Build must exist first; starts a private preview and drives it in headless Chromium. **114 checks.** |
+| `npm run selftest` | Build must exist first; starts a private preview and drives it in headless Chromium. **124 checks.** |
 | `node scripts/realism-shots.mjs` | Re-creates the curated hero garden and writes Top-Down / Low Angle / close-up screenshots to `screenshots/` (env: `ZEN_LOOP`, `ZEN_LIGHTING`). |
 
 Requires Node 20+ and a Chromium-based browser for tests (the selftest looks for Playwright's browser, agent-browser's Chrome, then system Chrome/Edge; override with `CHROME_PATH`).
