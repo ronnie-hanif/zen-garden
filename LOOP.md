@@ -1496,3 +1496,46 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** close-up sand gains CC0 grain/dimple detail + warm cream tone with quartz glint specks (no coarse dark dune look after retune); Top-Down/Low Angle keep cream palette, groove relief and patterns; no heightfield grid/moire; mechanics checks all pass unchanged.
 - **FPS per loop:** T3-before 93.0 top / 95.1 low -> T3-after **92.9 top / 95.5 low** (about 0 change; cumulative >=90); selftest Idle 95.1 FPS / raking 94.7 FPS; build PASS (JS 734.20 kB); selftest **114/114**; zero console errors.
 - **Verdict:** PASS (CREDITS.md updated; pair D25/D26 logged 2 tasks same parallel block).
+
+### T4 - TARGET (written before vision scoring)
+- **Loop:** T4 (CHECKPOINT — @vision-reviewer scores final production Noon Top-Down + Low Angle + rock close-up vs Frame 1 and the A5 baseline 2.71; implement its #1 fix ONLY if it is a texture/material change; anything else logged as a finding, not done).
+- **Inputs:** `screenshots/look-T4-before-noon-top-clean.png`, `look-T4-before-noon-low-clean.png`, `look-T4-before-noon-closeup-rock.png` (+ closeups moss/sand/branch context if needed) vs Frame 1; A5 baseline table (Top 2.667 / Low 2.75 / combined 2.708; rock close-up 2.5; Stone 2.5/3.0). Production build after T1/T2/T3; final gate 114/114, FPS >=90.
+- **Rule:** @vision-reviewer only visual scorer; main does not self-score; @strata-reviewer code-only. If #1 fix is a texture/material change: implement one fix, build/selftest 114/114, FPS >=90, log proof, commit `T4: ...`; if non-texture/material (geometry/mechanics/world/etc.) log as finding and do NOT implement. After T4 STOP and report.
+
+#### Delegation D27 - @vision-reviewer T4 checkpoint scoring (sole visual scorer; read-only)
+- **Session:** `ses_d313b0c27ffe5RTc9KfifBO3eP`, completed. Scored only production `look-T4-before-noon-{top-clean,low-clean,closeup-rock}` (+ context closeups) vs Frame 1; no edits/builds.
+- **T4 table (verbatim):**
+
+| Line | Noon Top-Down | Noon Low Angle |
+| --- | ---: | ---: |
+| Sand grain | 2 | 2 |
+| Groove depth | 4 | 3 |
+| Stone PBR | 2.5 | 3 |
+| Shadow softness | 4 | 4 |
+| Overall mood | 2.5 | 2.5 |
+| Ethereal mood | 2 | 3 |
+| **Average** | **2.833** | **2.916** |
+
+- **T4 combined gate average: 2.875 / 5** (34.5/12), below 4.5 target. Rock close-up Stone PBR **2.5 / 5**. vs A5 baseline 2.708: Top +0.166, Low +0.166, combined +0.167; Stone PBR unchanged 2.5 Top / 3.0 Low.
+- **Vision #1 fix (classified [TEXTURE/MATERIAL CHANGE]):** replace hero rock's dark green-black high-amplitude wrinkle material with one unified weathered grey granite PBR material: base albedo near #8a8d90 -> #6f7276, normal strength 0.4x (60% reduction), green-vein saturation -50%, roughness constrained 0.78-0.88 to eliminate wet specular; dark crevices around #6f7276 not near-black green.
+- **Findings (not implemented, per rule):** broken-looking branch junction/stump in closeup-branch; severe discrete green pebble moss geometry; background silhouettes still smooth pale polygons — non-#1 / non-texture-material findings logged only.
+- **Main verification:** scored T4-before screenshots from T3 build; read report; #1 is texture/material so implemented once below.
+
+### T4 - PASS (checkpoint scored; #1 texture/material fix implemented): grey granite rock material + T4 2.875
+- **Fix implemented (only vision #1):** derived `public/textures/rock/rock058_grey.jpg` from CC0 Rock058 Color (50% desaturated, luminance remapped gently toward weathered granite #6f7276–#8a8d90; CREDITS updated, ~0.18 MB); `src/objects.ts` rock materials use grey albedo, **roughness map disabled + scalar roughness 0.84** (range 0.78-0.88, no wet specular), **normalScale = normalStrength × 0.34** (~0.4× prior 0.85), rock-integrated green moss vertex wash halved (0.5×, cap 0.42) so boulder reads grey granite; geometry/moss clumps/other materials untouched. Roughness JPG remains shipped/logged but unused by rock material in T4.
+- **Before/after close-up pair (same camera, same hero garden, Noon, production build):**
+
+![T4 before close-up rock](screenshots/look-T4-before-noon-closeup-rock.png)
+![T4 after close-up rock](screenshots/look-T4-after-noon-closeup-rock.png)
+
+- **Visual change:** hero boulder moves from dark green-charcoal wet/wrinkled look to calmer weathered grey granite tone with reduced green wash and no wet glints; rock silhouette/moss clumps/sand/other objects unchanged; Top-Down/Low Angle preserve T3 layout/patterns.
+- **FPS per loop:** T4-before 94.6 top / 94.7 low -> T4-after **94.8 top / 94.9 low** (+0.2, cumulative >=90; floor 55); selftest Idle 95.1 FPS / raking 94.9 FPS; first build after T4 hit TS6133 unused `roughness` destructure → fixed (0 retries beyond compile fix); build PASS (JS 734.14 kB); selftest **114/114** (WebGPU/WebGL zero console errors).
+- **Verdict:** PASS — T4 scored by vision-reviewer only (2.875 verbatim above); single #1 texture/material fix applied/committed; non-#1/non-texture findings logged only; STOP after T4.
+
+### TEXTURE PASS T1-T4 - FINAL REPORT
+- **Per-loop verdicts:** **T1 PASS** (ambientCG Rock058 CC0 albedo/normal/roughness on rock materials only; blind vision A=before 2, B=after 3.5, prefers after); **T2 PASS** (ambientCG Moss002 CC0 PBR on rock moss mats + moss patches; softer moss, dims preserved); **T3 PASS** (ambientCG Ground054 CC0 albedo/normal sand material layer; heightfield/brush/groove mechanics frozen; WebGPU async-load fix); **T4 PASS process / look targets NOT met** (vision T4 2.875 vs A5 2.708; targets gate>=4.5/Stone>=4.5 not met; #1 texture/material fix implemented; non-texture findings logged only).
+- **FPS per loop (look harness 1440x900, cumulative >=90):** T1 95.6/95.6 -> **95.9/95.8**; T2 93.2/94.1 -> **95.5/95.0**; T3 93.0/95.1 -> **92.9/95.5**; T4 94.6/94.7 -> **94.8/94.9**; final selftest **95.1 idle / 94.9 raking** (all >=90; floor 55); final build PASS; selftest **114/114**; zero errors.
+- **Vision-reviewer tables:** T1 blind pair verbatim (A=2/2/2; B=3.5/2/3; prefers B; mapping revealed after: A=before, B=after Rock058) and T4 verbatim table above (Top 2.833 / Low 2.916 / combined 2.875; close-up Stone 2.5; vs A5 2.708 +0.167).
+- **CREDITS.md contents:** 3 ambientCG CC0 1.0 assets logged with source page URL, licence, download date 2026-12-31, files produced: Rock058 (color/normal/roughness + T4 derived grey), Moss002 (color/normal/roughness), Ground054 (color/normal); total shipped downloaded-asset weight ~12.6 MB / 75 MB; all 1K (<=2K), local loading only, no CDN/paid assets.
+- **Delegations:** Texture Pass Strata code pair D23 (@strata-coder T2 writer) + D24 (@strata-reviewer code-only), and D25 (@strata-coder T3 writer) + D26 (@strata-reviewer code-only) — 4 logged tasks (2 paired parallel blocks, disjoint scopes, verified yes); visual scoring D22 (T1 blind) + D27 (T4) by @vision-reviewer only; @strata-reviewer never scored images. Gates only while subagents idle; no hard stops; no 429.
+- **Commit log:** T1 `2b5ceb6`, T2 `110808c`, T3 `ab69c35`, T4 = this commit (see git log). No mechanics/parked work touched. STOP.

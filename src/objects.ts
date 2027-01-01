@@ -273,11 +273,13 @@ function getMaterials(): Materials {
   // public/textures/rock (copied into dist). Applied to the 9 rock materials ONLY; basin,
   // lantern, stepping stones and all other objects keep their procedural materials.
   const rockTexLoader = new THREE.TextureLoader();
-  const rockAlbedo = rockTexLoader.load('./textures/rock/rock058_color.jpg');
+  // T4 vision fix 1: unified weathered grey granite variant (derived CC0 Rock058 tone,
+  // 50% desaturated toward #6f7276-#8a8d90) + calmer roughness scalar 0.84; roughness
+  // map no longer drives wet specular patches.
+  const rockAlbedo = rockTexLoader.load('./textures/rock/rock058_grey.jpg');
   rockAlbedo.colorSpace = THREE.SRGBColorSpace;
   const rockNormal = rockTexLoader.load('./textures/rock/rock058_normal.jpg');
-  const rockRoughness = rockTexLoader.load('./textures/rock/rock058_roughness.jpg');
-  for (const tex of [rockAlbedo, rockNormal, rockRoughness]) {
+  for (const tex of [rockAlbedo, rockNormal]) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1.6, 1.6);
@@ -300,14 +302,14 @@ function getMaterials(): Materials {
     ['jagged-large', mats.stoneDark, '#e4dcd0', 0.92, 1.52],
   ];
   const neutralTint = new THREE.Color('#efede6');
-  for (const [key, base, color, roughness, normalStrength] of rockSpecs) {
+  for (const [key, base, color, , normalStrength] of rockSpecs) {
     const m = base.clone();
     m.color.set(color).lerp(neutralTint, 0.6);
     m.map = rockAlbedo;
     m.normalMap = rockNormal;
-    m.roughnessMap = rockRoughness;
-    m.roughness = Math.min(1, roughness);
-    m.normalScale.set(normalStrength * 0.85, normalStrength * 0.85);
+    m.roughnessMap = null;
+    m.roughness = 0.84;
+    m.normalScale.set(normalStrength * 0.34, normalStrength * 0.34);
     m.vertexColors = true;
     mats.rocks[key] = m;
   }
@@ -629,8 +631,9 @@ function buildRockGeometry(
     // texture comes from the 3D clump InstancedMesh added in createRock().
     const topness = smoothstep(0.12, 0.68, ny * 0.78 + hn * 0.32);
     const patch = smoothstep(0.56 - mossAmount * 0.1, 0.74 - mossAmount * 0.05, n1 * 0.6 + n2 * 0.4);
-    const fineTufts = smoothstep(0.76, 0.9, n3) * topness * mossAmount * 0.22;
-    const moss = clamp(topness * patch * (0.32 + mossAmount * 0.82) + fineTufts, 0, 0.82);
+    const fineTufts = smoothstep(0.76, 0.9, n3) * topness * mossAmount * 0.11;
+    // T4: halve rock-integrated green moss wash so the boulder reads weathered grey granite.
+    const moss = clamp((topness * patch * (0.32 + mossAmount * 0.82) + fineTufts) * 0.5, 0, 0.42);
     const mTone = smoothstep(0.3, 0.7, n2 * 0.45 + n3 * 0.55);
     const mr = lerpNum(0.48, 0.78, mTone);
     const mg = lerpNum(0.9, 1.16, mTone);
