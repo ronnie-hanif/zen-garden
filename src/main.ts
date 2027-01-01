@@ -17,8 +17,9 @@ import {
   type PlacedObject,
 } from './objects';
 import { AtmosphereParticles, createSettledPetals } from './particles';
-import { createGroundClearingTexture, createSandTextures } from './procedural';
+import { createSandTextures } from './procedural';
 import { createWorldDressing } from './world';
+import { createWorldPassEnvironment } from './worldPass';
 import {
   SAND_BASE_Y,
   SAND_HALF_D,
@@ -277,22 +278,19 @@ async function boot(): Promise<void> {
   const settledPetals = createSettledPetals(SAND_BASE_Y);
   scene.add(settledPetals);
 
-  // Ground beyond the tray: a huge plane carrying one radial clearing gradient (cached per
-  // lighting preset) that falls off from a dark near-tray earth tone to the exact backdrop
-  // horizon colour, so Low Angle shows no hard ground edge or horizon seam.
-  const groundTextureCache = new Map<string, THREE.CanvasTexture>();
+  // Ground beyond the tray: a huge plane textured with the CC0 Ground048 dark soil
+  // (color + normal + roughness), tiled and fading into the preset haze. Lighting presets
+  // warm/cool it through the scene lights and fog, so Low Angle shows real ground parallax
+  // and texture instead of a flat colour wash.
   let groundMaterial: THREE.MeshStandardMaterial | null = null;
+  let worldPassEnv: ReturnType<typeof createWorldPassEnvironment> | null = null;
   const updateGroundTexture = (): void => {
     if (!groundMaterial) return;
+    // Preset palette still drives the far backdrop; ground relies on lit textured soil + fog.
     const palette = scene.userData.groundPalette as { inner: string; mid: string; outer: string } | undefined;
-    if (!palette) return;
-    const key = `${palette.inner}|${palette.mid}|${palette.outer}`;
-    let tex = groundTextureCache.get(key);
-    if (!tex) {
-      tex = createGroundClearingTexture(palette.inner, palette.mid, palette.outer);
-      groundTextureCache.set(key, tex);
+    if (palette) {
+      groundMaterial.color.set('#cfc8bc').lerp(new THREE.Color(palette.mid), 0.18);
     }
-    groundMaterial.map = tex;
     groundMaterial.needsUpdate = true;
   };
 
@@ -303,6 +301,7 @@ async function boot(): Promise<void> {
     renderer.toneMappingExposure = Number(scene.userData.exposure ?? 1);
     updateGroundTexture();
     world.update(preset);
+    worldPassEnv?.update(preset);
     particles.setPreset(preset);
     settledPetals.visible = preset === 'morning' || preset === 'golden';
     requestShadowUpdate();
@@ -334,15 +333,43 @@ async function boot(): Promise<void> {
   controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
   controls.update();
 
-  // Ground beyond the tray: 120 m across so the radial clearing texture (inner 0-6 m, mid ~20 m,
-  // outer horizon colour beyond ~45 m) and the preset fog dissolve distance into the backdrop.
-  groundMaterial = new THREE.MeshStandardMaterial({ roughness: 0.97, metalness: 0 });
+  // World Pass assets (ambientCG CC0, CREDITS.md): slate flagstone paving, dark soil and
+  // engawa deck wood. Awaited before the first render so WebGPURenderer never uploads an
+  // incomplete HTMLImageElement. Local files under ./textures/world/ copied into dist/.
+  const worldTexLoader = new THREE.TextureLoader();
+  const worldPaving = await worldTexLoader.loadAsync('./textures/world/paving138_color.jpg');
+  const worldSoilColor = await worldTexLoader.loadAsync('./textures/world/ground048_color.jpg');
+  const worldSoilNormal = await worldTexLoader.loadAsync('./textures/world/ground048_normal.jpg');
+  const worldSoilRoughness = await worldTexLoader.loadAsync('./textures/world/ground048_roughness.jpg');
+  const worldWood = await worldTexLoader.loadAsync('./textures/world/wood064_color.jpg');
+  for (const tex of [worldPaving, worldSoilColor, worldWood]) tex.colorSpace = THREE.SRGBColorSpace;
+  for (const tex of [worldPaving, worldSoilColor, worldSoilNormal, worldSoilRoughness, worldWood]) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+  }
+  worldSoilColor.repeat.set(30, 30);
+  worldSoilNormal.repeat.set(30, 30);
+  worldSoilRoughness.repeat.set(30, 30);
+
+  // Ground beyond the tray: 120 m of textured CC0 dark soil (Ground048 PBR), fading into the
+  // preset fog/haze; the perimeter apron/walls/deck/flora sit on top from worldPass.
+  groundMaterial = new THREE.MeshStandardMaterial({
+    map: worldSoilColor,
+    normalMap: worldSoilNormal,
+    roughnessMap: worldSoilRoughness,
+    roughness: 0.95,
+    metalness: 0,
+  });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), groundMaterial);
   ground.name = 'ground';
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.002;
   ground.receiveShadow = true;
   scene.add(ground);
+  worldPassEnv = createWorldPassEnvironment({ paving: worldPaving, soil: worldSoilColor, wood: worldWood });
+  scene.add(worldPassEnv.group);
+  worldPassEnv.update(currentLighting);
   updateGroundTexture();
 
   const tray = buildTray();
@@ -2390,6 +2417,7 @@ async function boot(): Promise<void> {
     getAudio: () => ({ enabled: ambient.enabled, state: ambient.contextState, strokes: ambient.strokeCount }),
     getAtmosphere: () => ({
       world: world.info(),
+      worldPass: worldPassEnv?.info() ?? null,
       particles: particles.info(),
       zenIdle,
       fog: scene.fog instanceof THREE.Fog,
