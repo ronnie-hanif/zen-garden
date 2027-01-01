@@ -1846,3 +1846,10 @@ Protocol (as prompted): unattended, never ask questions; judgment calls logged a
 
 ### FINAL TARGET
 - @vision-reviewer re-scores the standard Noon set (Top-Down / Low Angle / rock close-up) vs Frame 1 and vs the W0 / final World Pass tables; final report includes per-loop FPS, the O1 device-confirm caveat, and which Issues (#1, #2) can close. STOP after final scoring.
+
+### O1 - DIAGNOSIS + BASELINE EVIDENCE (before code)
+- **Baseline gate (pre-V1.1 code `9d7fcc8`):** `npm run build` PASS (dist CSS 23.51 kB, JS 744.35 kB); `npm run selftest` **124/124 PASS**.
+- **Baseline FPS (production `?renderer=webgl`, 1440x900):** look-shots noon top 95.5 / low 95.0; moonlit top 93.7 / low 95.2; realism top 95.0 / low 95.7. Zero console errors.
+- **Baseline screenshots:** `look-O-before-{noon,moonlit}-{top,low,low-clean,closeup-rock,closeup-moss,closeup-sand,closeup-branch}.png`; seed harness `O-before-*`.
+- **O1 diagnosis (390x844 dpr2 mobile/touch Chromium, prod):** open Garden sheet `.right-panel.mobile-open` = `position:fixed; overflow-y:auto; backdrop-filter: blur(20px) saturate(1.25); background: rgba(40,36,32,0.58); animation-name: panel-in-right` (inherited from `.panel`). Scrolls 0->723 over 1227 scrollHeight, single scroller (`.object-library` overflow visible, 17 cards, no nested scroller). Root cause matches hypothesis: backdrop-filter + scroll + low-alpha background on the same compositing layer; transform animation also promotes the scroller. Fix: ONE clean scrolling layer with no backdrop-filter (prefixed + unprefixed), near-opaque warm charcoal background, no transform animation, touch scrolling; keep frosted-glass border/highlight language. Evidence script: `scripts/mobile-shots.mjs`; baseline shots `screenshots/O1-before-{garden-open,garden-mid,garden-bottom,tools-open}.png`.
+- **O1 NOTE:** final device confirmation needs the player's iPhone; close Issue #1 only as "fixed pending device confirm".
