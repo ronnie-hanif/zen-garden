@@ -1,6 +1,6 @@
 # Asset Credits & Licence Log
 
-All downloaded assets are logged here before/in the same commit that adds them, per `AGENTS.md` ASSET POLICY. Runtime loads all assets locally from `public/` (copied into `dist/` at build); no CDN/hotlinking. Total downloaded-asset weight budget: <= 75 MB.
+All downloaded assets are logged here before/in the same commit that adds them, per the project asset policy (CC0 assets only, logged below). Runtime loads all assets locally from `public/` (copied into `dist/` at build); no CDN/hotlinking. Total downloaded-asset weight budget: <= 75 MB.
 
 | Asset | Source page | Licence | Download date | Files produced in repo | Resolution / notes |
 | --- | --- | --- | --- | --- | --- |
