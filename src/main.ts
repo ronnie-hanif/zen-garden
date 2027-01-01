@@ -2097,7 +2097,34 @@ async function boot(): Promise<void> {
 
   refreshGardenNameUI();
 
+  /** Built-in editable starter garden: concentric rings around one large rock, a wave pattern,
+   * one moss patch and one stone lantern, under Golden Hour lighting. Loads only on true first
+   * run — no autosave draft, no named saves, and not a selftest page (which needs a blank tray). */
+  function loadStarterGarden(): void {
+    sandField.reset();
+    sandField.clearHistory();
+    sandField.beginStroke();
+    sandField.applyBrush(-0.55, -0.18, { radius: 0.58, depth: 0.0064, spacing: 0.034, mode: 'groove', pattern: 'rings' });
+    sandField.applyBrush(0.55, 0.35, { radius: 0.25, depth: 0.0058, spacing: 0.034, mode: 'groove', pattern: 'wave', angle: 0.24 });
+    sandField.endStroke();
+    const rock = placeObjectAt('rock-round-large', -0.55, -0.18, 0.3);
+    const moss = placeObjectAt('moss-patch', 0.95, 0.6, 0.2);
+    const lantern = placeObjectAt('stone-lantern', 0.95, -0.5, 0.25);
+    if (!rock || !moss || !lantern) {
+      console.warn('[zen] Starter garden placement blocked:', rock, moss, lantern);
+    }
+    applyLightingPreset('golden');
+    setView('reset', true);
+    currentGardenName = 'Starter Garden';
+    hasSavedCurrent = false;
+    refreshGardenNameUI();
+    setSaveStatus('Starter Garden · edit freely or Reset Sand');
+    requestShadowUpdate();
+  }
+
   // Restore the last autosaved draft on startup (if any). Explicit garden loads stay in the Gallery.
+  // The built-in starter garden loads only on true first run: no autosave, no named saves, and
+  // not a selftest page. Autosave always wins when present.
   const startupDraft = autosave.read();
   if (startupDraft) {
     try {
@@ -2109,7 +2136,13 @@ async function boot(): Promise<void> {
     } catch (err) {
       console.warn('[zen] Could not restore autosaved draft:', err);
       autosave.clear();
+      // Graceful fallback: a failed draft restore still leaves a first-run garden if none exists.
+      if (!new URLSearchParams(window.location.search).has('selftest') && saves.list().length === 0) {
+        loadStarterGarden();
+      }
     }
+  } else if (!new URLSearchParams(window.location.search).has('selftest') && saves.list().length === 0) {
+    loadStarterGarden();
   }
 
   const debug: ZenDebug = {

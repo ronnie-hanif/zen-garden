@@ -1751,6 +1751,96 @@ async function main() {
       check('No console errors after Ethereal checks', webgl.errors.length === 0, webgl.errors.slice(0, 3).join(' | '));
     }
 
+    // ── MVP shakedown: S1 starter experience (fresh context, normal URL) ──
+    if (PHASE >= 8) {
+      section('MVP shakedown — starter experience');
+      const starter = await openPage(browser, baseUrl, 'renderer=webgl');
+      const starterInfo = await starter.page.evaluate(() => {
+        const z = window.__zen;
+        let maxAbs = 0;
+        for (const v of z.sand.offsets) maxAbs = Math.max(maxAbs, Math.abs(v));
+        return {
+          objects: z.getObjects().map((o) => o.type).sort(),
+          lighting: z.getLighting(),
+          name: z.getCurrentName(),
+          reliefMm: Number((maxAbs * 1000).toFixed(2)),
+          status: document.getElementById('autosave-status')?.textContent?.trim() ?? '',
+        };
+      });
+      const autosavePayload = await starter.page.evaluate(() => ({
+        version: 1,
+        name: 'Autosave Draft',
+        savedAt: Date.now(),
+        sand: window.__zen.sand.serialize(),
+        objects: [{ id: 'auto-1', type: 'pine-bonsai', x: 0.4, z: -0.4, rotationY: 0, scale: 1 }],
+        lighting: 'moonlit',
+        camera: { x: 1.0, y: 2.0, z: 3.0, tx: 0, ty: 0.1, tz: 0 },
+      }));
+      // Player can Reset Sand to blank with the built-in starter; objects remain normal/editable.
+      await starter.page.click('#reset-sand-btn');
+      await starter.page.waitForTimeout(80);
+      await starter.page.click('#reset-sand-btn');
+      await starter.page.waitForTimeout(160);
+      const afterReset = await starter.page.evaluate(() => {
+        let maxAbs = 0;
+        for (const v of window.__zen.sand.offsets) maxAbs = Math.max(maxAbs, Math.abs(v));
+        return {
+          objects: window.__zen.getObjects().map((o) => o.type).sort(),
+          reliefMm: Number((maxAbs * 1000).toFixed(2)),
+        };
+      });
+      const starterOk =
+        starter.errors.length === 0 &&
+        starterInfo.lighting === 'golden' &&
+        starterInfo.name === 'Starter Garden' &&
+        starterInfo.objects.length === 3 &&
+        starterInfo.objects.includes('rock-round-large') &&
+        starterInfo.objects.includes('moss-patch') &&
+        starterInfo.objects.includes('stone-lantern') &&
+        starterInfo.reliefMm >= 3 &&
+        afterReset.objects.length === 3 &&
+        afterReset.reliefMm <= 2.5;
+      check(
+        'First run (fresh profile): starter garden present and editable (rings/wave, rock, moss, lantern, Golden Hour; Reset Sand blanks sand)',
+        starterOk,
+        `objects ${starterInfo.objects.join(', ')}; lighting ${starterInfo.lighting}; name "${starterInfo.name}"; relief ${starterInfo.reliefMm} mm -> reset ${afterReset.reliefMm} mm; errors ${starter.errors.length}`,
+      );
+      await starter.context.close();
+
+      const autosaveContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+      await autosaveContext.addInitScript((payload) => {
+        localStorage.setItem('zen-garden.autosave.v1', JSON.stringify(payload));
+      }, autosavePayload);
+      const autosavePage = await autosaveContext.newPage();
+      const autosaveErrors = [];
+      autosavePage.on('console', (msg) => {
+        if (msg.type() === 'error') autosaveErrors.push(msg.text());
+      });
+      autosavePage.on('pageerror', (err) => autosaveErrors.push(`pageerror: ${err.message}`));
+      await autosavePage.goto(`${baseUrl}?renderer=webgl`, { waitUntil: 'domcontentloaded' });
+      await autosavePage.waitForFunction(() => document.body.dataset.ready === 'true' && window.__zen?.ready === true, null, { timeout: 20000 });
+      await autosavePage.waitForTimeout(250);
+      const autoInfo = await autosavePage.evaluate(() => ({
+        objects: window.__zen.getObjects().map((o) => o.type),
+        lighting: window.__zen.getLighting(),
+        name: window.__zen.getCurrentName(),
+        status: document.getElementById('autosave-status')?.textContent?.trim() ?? '',
+      }));
+      const autosaveWins =
+        autosaveErrors.length === 0 &&
+        autoInfo.name === 'Autosave Draft' &&
+        autoInfo.lighting === 'moonlit' &&
+        autoInfo.objects.length === 1 &&
+        autoInfo.objects[0] === 'pine-bonsai' &&
+        autoInfo.status === 'Draft restored';
+      check(
+        'Profile with autosave: autosave draft wins over the built-in starter garden',
+        autosaveWins,
+        `name "${autoInfo.name}"; lighting ${autoInfo.lighting}; objects ${autoInfo.objects.join(', ')}; status "${autoInfo.status}"; errors ${autosaveErrors.length}`,
+      );
+      await autosaveContext.close();
+    }
+
     // ── further phases get appended below as the app grows ──────────────
     await webgl.context.close();
   } finally {
