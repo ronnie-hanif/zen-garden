@@ -19,4 +19,4 @@ jobs:
       - run: npm run build
       - run: npm run selftest
         env:
-          ZEN_CI_WEBGPU: '1'
+          ZEN_SELFTEST_SKIP_WEBGPU: '1'
