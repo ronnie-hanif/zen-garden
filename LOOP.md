@@ -1694,3 +1694,29 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - Remote `origin` = `https://github.com/ronnie-hanif/Zen-garden` (private repo, empty before push); pushed branch `master` (HEAD `a5d9e80` at push time) with `git push -u origin master`; `git ls-remote` confirms `refs/heads/master` = `a5d9e80319398d45cdabfeaca3c764ab7b7c8f59`; `gh repo view` shows default branch `master`, pushedAt 2027-01-01T05:31:17Z.
 - Not pushed: pre-existing modified `AGENTS.md` and untracked `.opencode/agent/vision-reviewer.md`, `opencode.json` (left untouched/uncommitted as before).
 - Vercel deploy still BLOCKED (needs player `vercel login`).
+
+---
+
+## CLOSE-OUT SESSION C1-C4 (unattended; no look/mechanics work)
+
+### C1 - MVP CLOSE RECORD + CANONICAL LIVE CHECK
+- **Criterion 6 COMPLETE:** player playtested on his phone on the live build (starter garden, tools, light presets, Build Mode placement, autosave all exercised). MVP close recorded Jan 1 2027.
+- **Canonical live URL:** `https://zen-garden-teal.vercel.app` (public; verified loading by the player and by Alfred). Note: the Deployment-Protection-gated project URL `https://zen-garden-ronniehanif-8261s-projects.vercel.app` exists as a separate deployment; NO Vercel settings changed.
+- **Live check (fresh isolated Chromium profile, 1440x900, canonical URL):** HTTP 200, title "Zen Garden — Sand, Stone & Stillness", renderer **WebGPU**; fresh profile loads Starter Garden (`name "Starter Garden"`, lighting golden, objects moss-patch/rock-round-large/stone-lantern, sand relief 8 mm); 4 lighting presets morning/noon/golden/moonlit each apply (`getLighting` + active card match); save named "Live Check" -> localStorage `zen-garden.saves.v1` contains it; reload -> name "Live Check", lighting golden, same objects, status "Draft restored", saved name persisted; console errors **0**. PASS.
+
+### C2 - GIT HYGIENE
+- **Commit `1a76579` (chore: commit AGENTS.md and vision reviewer agent; ignore opencode.json):** committed current `AGENTS.md` + `.opencode/agent/vision-reviewer.md`; added `opencode.json` to `.gitignore` (remains untracked); pushed to `origin/master`.
+
+### C3 - CI WATCH
+- Workflow `.github/workflows/ci.yml` added in `6ab2191` (build + `npx playwright install --with-deps chromium` + `npm run selftest` on ubuntu-latest, Node 20).
+- **Runs:** `53096190539` (6ab2191) failure; `53096192092` (09306e8 LICENSE) failure. Failed log inspection (`gh run view 53096192092 --log-failed`): build PASS; Chromium **launched successfully** (browser discovery not the failure); auto renderer selected WebGPU; failures: `WebGPU: no console errors — pageerror: Instance dropped in popErrorScope` (x3), `WebGPU: library objects ... placed 6, errors 20: pageerror: Instance dropped in popErrorScope`, `WebGPU: renderer produces real pixels — 0 char JPEG thumbnail`; forced WebGL checks PASS; then after `HUD — FPS counter` PASS the run crashes with `page.click: Timeout 30000ms exceeded` waiting for `#fps-toggle` (headless software GPU/WebGPU context dropped). **Root cause: headless Linux runner lacks GPU/WebGPU support — NOT browser discovery.** Per C3 conditional instruction (fix only if selftest failed on browser discovery), no selftest code change made; logged as `SESSION DECISION: CI failure is WebGPU/software-GPU environment, not browser discovery; no code change per scoped rule`.
+- Latest run `53111024303` (1a76579) still in_progress at log time; same workflow/runner expected same soft-GPU failure.
+
+### C4 - V1.1 GITHUB ISSUES (label v1.1 created)
+- Created 5 issues, one per logged v1.1 finding, body citing LOOP/score/commit evidence:
+  1. #1 mobile Garden/Object Library sheet ghosting on phone (S4 commit 078adcc)
+  2. #2 moss reads as flat cutout with hard green pebble clumps (P2 blind overall line, commit a5d9e80)
+  3. #3 rock top planes read slightly damp/glossy after P2 (P2 blind note, commit a5d9e80)
+  4. #4 Low Angle background silhouettes read as smooth domes (LOOK PASS gap 5 / L7 / P2 low shots)
+  5. #5 sand grain fine-detail-poor at close range (P1 blind Sand grain 2.0/2.0, commit 11e0d39)
+- **STOP after C4 (MVP closed; further work waits for new player order — World Pass W1-W6 follows as new player order).**
