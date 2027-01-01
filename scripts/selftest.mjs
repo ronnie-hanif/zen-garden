@@ -2147,7 +2147,7 @@ async function main() {
           }
           const hidden = [];
           scene.traverse((o) => {
-            if (o.name && ['back-wall', 'right-wall', 'wall-coping', 'wall-posts', 'hedges', 'conifers', 'hero-tree'].includes(o.name) && !o.visible) hidden.push(o.name);
+            if (o.name && ['back-wall', 'right-wall', 'wall-coping', 'wall-posts', 'hedges', 'hedge-sprigs', 'conifers', 'hero-tree'].includes(o.name) && !o.visible) hidden.push(o.name);
           });
           const hiddenCount = hidden.length;
           rows.push({
@@ -2174,6 +2174,77 @@ async function main() {
         'O2 (d): tray sand is never occluded by visible world geometry at any of the 8 compass angles at max zoom-out',
         o2Orbit.every((r) => r.blockedCount === 0),
         o2Orbit.map((r) => `az${r.azDeg}: blocked ${r.blockedCount}/${r.meshCount} meshes hidden ${r.hiddenCount}${r.blocked.length ? ' [' + r.blocked.map((b) => `${b.mesh}@${b.pt.join(',')}`).join(';') + ']' : ''}`).join(' | '),
+      );
+      // O3 iter3: hedges (cutout-leaf canopy texture + alpha-cutout sprig silhouette cards),
+      // crossed alpha-cutout sprite-card conifers, and textured hero blossom canopy. All
+      // albedos are 512x512 sRGB canvases derived from CC0 Leaf001; normals are Leaf001 linear.
+      const o3Flora = await o2Page.evaluate(() => {
+        const scene = window.__zen.scene;
+        const pass = scene.getObjectByName('world-pass');
+        const hedges = scene.getObjectByName('hedges');
+        const sprigs = scene.getObjectByName('hedge-sprigs');
+        const conifers = scene.getObjectByName('conifers');
+        const heroBlossom = scene.getObjectByName('hero-blossom-a');
+        const describe = (mesh) => {
+          if (!mesh) return null;
+          const mat = mesh.material;
+          const img = mat?.map?.image ?? null;
+          const nimg = mat?.normalMap?.image ?? null;
+          const pos = mesh.geometry?.attributes?.position;
+          mesh.geometry?.computeBoundingBox?.();
+          const bb = mesh.geometry?.boundingBox;
+          return {
+            isMesh: !!mesh.isMesh,
+            verts: pos ? pos.count : 0,
+            hasMap: !!mat?.map,
+            hasNormalMap: !!mat?.normalMap,
+            mapSrc: img ? String(img.currentSrc || img.src || '') : '',
+            normalSrc: nimg ? String(nimg.currentSrc || nimg.src || '') : '',
+            mapIsCanvas: img ? img.tagName === 'CANVAS' : false,
+            mapSize: img ? [img.width, img.height] : null,
+            mapSrgb: mat?.map?.colorSpace === 'srgb',
+            normalIsSrgb: mat?.normalMap?.colorSpace === 'srgb',
+            mapRepeat: mat?.map ? [mat.map.repeat.x, mat.map.repeat.y] : null,
+            alphaTest: mat?.alphaTest ?? 0,
+            doubleSide: mat?.side === 2,
+            color: mat?.color ? [mat.color.r, mat.color.g, mat.color.b] : null,
+            bbox: bb ? { x: bb.max.x - bb.min.x, y: bb.max.y - bb.min.y, z: bb.max.z - bb.min.z, minY: bb.min.y } : null,
+          };
+        };
+        return {
+          lighting: scene.userData.lighting,
+          info: window.__zen.getAtmosphere?.().worldPass ?? null,
+          hedges: describe(hedges),
+          sprigs: describe(sprigs),
+          conifers: describe(conifers),
+          heroBlossom: describe(heroBlossom),
+          passChildren: pass ? pass.children.length : 0,
+        };
+      });
+      const canvas512Srgb = (m) => !!m?.mapIsCanvas && m?.mapSize?.[0] === 512 && m?.mapSize?.[1] === 512 && !!m?.mapSrgb;
+      const leafNormalLinear = (m) => /leaf001_normal/i.test(m?.normalSrc || '') && !m?.normalIsSrgb;
+      const cutoutCard = (m) => (m?.alphaTest ?? 0) >= 0.3 && !!m?.doubleSide;
+      const o3Checks = {
+        merged: o3Flora.hedges?.isMesh && o3Flora.sprigs?.isMesh && o3Flora.conifers?.isMesh && o3Flora.heroBlossom?.isMesh,
+        textured: !!o3Flora.hedges?.hasMap && !!o3Flora.hedges?.hasNormalMap && !!o3Flora.sprigs?.hasMap && !!o3Flora.sprigs?.hasNormalMap && !!o3Flora.conifers?.hasMap && !!o3Flora.conifers?.hasNormalMap && !!o3Flora.heroBlossom?.hasMap && !!o3Flora.heroBlossom?.hasNormalMap,
+        canopyAlbedo: canvas512Srgb(o3Flora.hedges) && canvas512Srgb(o3Flora.conifers) && canvas512Srgb(o3Flora.sprigs) && canvas512Srgb(o3Flora.heroBlossom),
+        leafNormal: leafNormalLinear(o3Flora.hedges) && leafNormalLinear(o3Flora.sprigs) && leafNormalLinear(o3Flora.conifers) && leafNormalLinear(o3Flora.heroBlossom),
+        tiled: (o3Flora.hedges?.mapRepeat?.[0] ?? 0) > 1,
+        // Conifers + hedge sprigs are alpha-cutout DoubleSide card meshes (not solid cones).
+        sprigAndConiferCards: cutoutCard(o3Flora.sprigs) && cutoutCard(o3Flora.conifers),
+        heroBlossomTreated: canvas512Srgb(o3Flora.heroBlossom) && leafNormalLinear(o3Flora.heroBlossom),
+        floraCount: o3Flora.info?.floraCount === 11,
+        noPureWhite: (o3Flora.hedges?.color || []).every((v) => v < 0.995) && (o3Flora.conifers?.color || []).every((v) => v < 0.995) && (o3Flora.sprigs?.color || []).every((v) => v < 0.995),
+        // Irregular silhouettes stay in the real-world envelope: hedges ~2.2-3.2 m wide, <= ~2.1 m tall;
+        // conifers ~4.4 m tall (max spec), bases near ground.
+        hedgeSize: (o3Flora.hedges?.bbox?.y ?? 0) >= 1.1 && (o3Flora.hedges?.bbox?.y ?? 0) <= 2.3,
+        coniferHeight: Math.abs((o3Flora.conifers?.bbox?.y ?? 0) - 4.4) <= 0.35,
+        vertexBudget: (o3Flora.hedges?.verts ?? 0) < 4000 && (o3Flora.sprigs?.verts ?? 0) < 4000 && (o3Flora.conifers?.verts ?? 0) < 4000,
+      };
+      check(
+        'O3: hedges (cutout-leaf canopy + alpha sprig silhouette cards), alpha-cutout sprite-card conifers and textured hero blossom canopy use 512 Leaf001-derived canvases + Leaf001 linear normals, off-white tint (no pure white), floraCount 11',
+        o2Errors.length === 0 && Object.values(o3Checks).every(Boolean),
+        `failed [${Object.entries(o3Checks).filter(([, v]) => !v).map(([k]) => k).join(', ')}] | hedges ${JSON.stringify(o3Flora.hedges)} | sprigs ${JSON.stringify(o3Flora.sprigs)} | conifers ${JSON.stringify(o3Flora.conifers)} | blossom ${JSON.stringify(o3Flora.heroBlossom)} | info ${JSON.stringify(o3Flora.info)}`,
       );
       await o2Ctx.close();
 

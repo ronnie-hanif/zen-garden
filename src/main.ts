@@ -359,8 +359,11 @@ async function boot(): Promise<void> {
   const worldSoilNormal = await worldTexLoader.loadAsync('./textures/world/ground048_normal.jpg');
   const worldSoilRoughness = await worldTexLoader.loadAsync('./textures/world/ground048_roughness.jpg');
   const worldWood = await worldTexLoader.loadAsync('./textures/world/wood064_color.jpg');
-  for (const tex of [worldPaving, worldSoilColor, worldWood]) tex.colorSpace = THREE.SRGBColorSpace;
-  for (const tex of [worldPaving, worldSoilColor, worldSoilNormal, worldSoilRoughness, worldWood]) {
+  // O3: CC0 Leaf001 foliage albedo + normal for textured hedges/conifers (CREDITS.md).
+  const worldFoliage = await worldTexLoader.loadAsync('./textures/world/leaf001_color.jpg');
+  const worldFoliageNormal = await worldTexLoader.loadAsync('./textures/world/leaf001_normal.jpg');
+  for (const tex of [worldPaving, worldSoilColor, worldWood, worldFoliage]) tex.colorSpace = THREE.SRGBColorSpace;
+  for (const tex of [worldPaving, worldSoilColor, worldSoilNormal, worldSoilRoughness, worldWood, worldFoliage, worldFoliageNormal]) {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 8;
     tex.needsUpdate = true;
@@ -384,7 +387,7 @@ async function boot(): Promise<void> {
   ground.position.y = -0.002;
   ground.receiveShadow = true;
   scene.add(ground);
-  worldPassEnv = createWorldPassEnvironment({ paving: worldPaving, soil: worldSoilColor, wood: worldWood });
+  worldPassEnv = createWorldPassEnvironment({ paving: worldPaving, soil: worldSoilColor, wood: worldWood, foliage: worldFoliage, foliageNormal: worldFoliageNormal });
   scene.add(worldPassEnv.group);
   worldPassEnv.update(currentLighting);
   updateGroundTexture();
@@ -2626,7 +2629,7 @@ async function boot(): Promise<void> {
           child.name === 'wall-coping' || child.name === 'wall-posts') {
         child.visible = !hideWalls;
       }
-      if (child.name === 'hedges' || child.name === 'conifers') {
+      if (child.name === 'hedges' || child.name === 'hedge-sprigs' || child.name === 'conifers') {
         child.visible = !hideFlora;
       }
       if (child.name === 'hero-tree') {

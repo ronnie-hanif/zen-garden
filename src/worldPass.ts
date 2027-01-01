@@ -19,6 +19,9 @@ export interface WorldPassTextureSet {
   soil: THREE.Texture;
   /** Wooden engawa deck / wall-post albedo. */
   wood: THREE.Texture;
+  /** CC0 Leaf001 foliage albedo + normal for textured hedges/conifers (O3). */
+  foliage?: THREE.Texture;
+  foliageNormal?: THREE.Texture;
 }
 
 /** Diagnostics: mesh/draw-call counts and flora counts. */
@@ -190,13 +193,397 @@ function woodMaterial(woodTex: THREE.Texture): THREE.MeshStandardMaterial {
   });
 }
 
-/** Foliage material: simple colour, no texture map (the passed set has no foliage albedo). */
-function foliageMaterial(color: string): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+/**
+ * Foliage material. Base colour, with optional CC0 Leaf001-derived albedo (map)
+ * and normal map applied via prepTexture() — textured irregular flora (O3), not
+ * bare colour. Real-world sizes in metres below for the geometries that use it.
+ */
+function foliageMaterial(color: string, map?: THREE.Texture, normalMap?: THREE.Texture): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.85,
+    roughness: 0.88,
     metalness: 0,
   });
+  if (map) m.map = prepTexture(map, [3, 3], 0); // albedo, 3x3 repeat (metres-scale tiling)
+  if (normalMap) {
+    m.normalMap = prepTexture(normalMap, [6, 6], 0);
+    m.normalScale.set(0.6, 0.6); // ~0.6 normal strength, soft ruffle
+  }
+  return m;
+}
+
+/**
+ * Alpha-cutout foliage card material (O3 iter 3): used for the conifer sprite
+ * cards and hedge silhouette sprig cards. map is a 512x512 RGBA canvas atlas
+ * (transparent background → ragged silhouette via alphaTest 0.38, transparent:
+ * false so depth sorting stays simple); normalMap is the CC0 Leaf001 linear
+ * normal for leaf relief. Both sides render (DoubleSide) because the cards are
+ * crossed planes seen from every orbit angle.
+ */
+function foliageCardMaterial(
+  color: string,
+  map: THREE.Texture,
+  normalMap?: THREE.Texture,
+): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.9,
+    metalness: 0,
+    alphaTest: 0.38,
+    side: THREE.DoubleSide,
+    transparent: false,
+  });
+  m.map = prepTexture(map, [1, 1], 0);
+  if (normalMap) {
+    m.normalMap = prepTexture(normalMap, [2, 2], 0);
+    m.normalScale.set(0.35, 0.35);
+  }
+  return m;
+}
+
+/** Palette for the 512x512 tileable canopy canvas (sage-green or blossom-pink). */
+interface CanopyPalette {
+  base: string;
+  mottle: string[];
+  filter: string;
+}
+
+// Low-contrast sage green — mid-value so background flora recedes into the haze
+// (O3 iter 3: no acid green, no near-black gaps, no dark-outlined ovals).
+const GREEN_CANOPY: CanopyPalette = {
+  base: '#586d51',
+  mottle: ['#4f6449', '#5a7053', '#627859', '#556b4f', '#6a8060', '#4c6047'],
+  filter: 'brightness(0.82) saturate(0.52) hue-rotate(-8deg)',
+};
+
+// Pale blossom pink for the hero tree cards (multiplied by the blossom tints
+// #e8b4c4 / #f2d4d9 in update()); no pure white.
+const BLOSSOM_CANOPY: CanopyPalette = {
+  base: '#f4e6ea',
+  mottle: ['#eccfd7', '#f0dae0', '#e6c3ce', '#f6eaee', '#e0b9c6'],
+  filter: 'brightness(1.5) saturate(0.42) hue-rotate(-108deg)',
+};
+
+/**
+ * Boot-time leaf cutout from the CC0 Leaf001 albedo (a black-background leaf
+ * atlas, no alpha channel). Draws the image into a 1024x1024 offscreen canvas,
+ * derives alpha from pixel luminance (near-black → transparent, leaf → opaque,
+ * soft edge), and desaturates slightly toward sage so stamps no longer carry
+ * black rectangles (the O3 iter-2 pebble/scale artifact). Returns null if the
+ * image is not usable (strict-TS guard / tainted canvas fallback).
+ */
+function makeLeafCutout(source: THREE.Texture): HTMLCanvasElement | null {
+  const srcImg = source.image;
+  if (!(srcImg instanceof HTMLImageElement)) return null;
+  const w = srcImg.naturalWidth || srcImg.width || 1024;
+  const h = srcImg.naturalHeight || srcImg.height || 1024;
+  try {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const cctx = c.getContext('2d');
+    if (!cctx) return null;
+    cctx.drawImage(srcImg, 0, 0, w, h);
+    const imgData = cctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      // Soft alpha ramp 0.06..0.20 luminance: black background → 0, leaf → 1.
+      let a = (lum - 0.06) / 0.14;
+      a = a < 0 ? 0 : a > 1 ? 1 : a;
+      a = a * a * (3 - 2 * a);
+      // Gentle desaturation toward sage-grey (35% toward luminance, 0.82 gain).
+      const l255 = (0.299 * r + 0.587 * g + 0.114 * b) * 0.82;
+      d[i] = Math.min(255, r * 0.65 * 0.96 + l255 * 0.35);
+      d[i + 1] = Math.min(255, g * 0.65 * 1.0 + l255 * 0.35);
+      d[i + 2] = Math.min(255, b * 0.65 * 0.94 + l255 * 0.35);
+      d[i + 3] = Math.round(a * 255);
+    }
+    cctx.putImageData(imgData, 0, 0);
+    return c;
+  } catch {
+    return null; // tainted canvas or unavailable 2D context
+  }
+}
+
+/**
+ * Procedural tileable canopy texture (O3 iter 3): 512x512 canvas, opaque
+ * low-contrast base + ~120 soft mottle ellipses, then ~430 leaf cutout stamps
+ * (from makeLeafCutout, which strips the Leaf001 black background) in two leaf
+ * sub-rects rotated randomly, wrapped at the tile edges. Palette picks sage
+ * green (hedge cores / sprig cards source) or blossom pink (hero tree).
+ * SRGBColorSpace, RepeatWrapping, anisotropy 8, needsUpdate set manually.
+ */
+function makeFoliageCanopyTexture(
+  source: THREE.Texture,
+  palette: CanopyPalette,
+  seed = 909,
+): THREE.CanvasTexture {
+  const W = 512; // canvas width px
+  const H = 512; // canvas height px
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable');
+
+  ctx.fillStyle = palette.base;
+  ctx.fillRect(0, 0, W, H);
+
+  const rnd = mulberry32(seed);
+
+  // ~120 large soft mottles for canopy depth — low contrast (12-15% steps).
+  ctx.globalAlpha = 0.34;
+  for (let i = 0; i < 120; i++) {
+    const px = rnd() * W;
+    const py = rnd() * H;
+    const pr = 28 + rnd() * 46;
+    ctx.fillStyle = palette.mottle[Math.floor(rnd() * palette.mottle.length)];
+    ctx.beginPath();
+    ctx.ellipse(px, py, pr * (0.85 + rnd() * 0.3), pr * (0.7 + rnd() * 0.25), rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  const cut = makeLeafCutout(source);
+  if (cut) {
+    const subRects: [number, number, number, number][] = [
+      [35, 85, 450, 820],
+      [515, 85, 460, 820],
+    ];
+    ctx.filter = palette.filter;
+    for (let i = 0; i < 430; i++) {
+      const px = rnd() * W;
+      const py = rnd() * H;
+      const angle = rnd() * Math.PI * 2;
+      const len = 34 + rnd() * 36; // finer stamps 34..70 px (iter 2 was 46..86)
+      const [sx, sy, sw, sh] = subRects[Math.floor(rnd() * subRects.length)];
+      ctx.globalAlpha = 0.72 + rnd() * 0.22;
+      // Draw at 3x3 tile offsets near the edges so the RepeatWrapping tile is seamless.
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          const dx = px + ox * W;
+          const dy = py + oy * H;
+          if (dx + len < 0 || dx - len > W || dy + len < 0 || dy - len > H) continue;
+          ctx.save();
+          ctx.translate(dx, dy);
+          ctx.rotate(angle);
+          // Source sub-rect aspect is 450:820; draw it leaf-proportioned.
+          ctx.drawImage(cut, sx, sy, sw, sh, -len / 2, -len * 0.82, len, len * 1.64);
+          ctx.restore();
+        }
+      }
+    }
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Draw one pointed sage leaf ellipse for procedural sprite atlases. */
+function drawSpriteLeaf(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  lengthPx: number,
+  widthPx: number,
+  angle: number,
+  fill: string,
+  vein?: string,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(-lengthPx / 2, 0);
+  ctx.quadraticCurveTo(0, -widthPx, lengthPx / 2, 0);
+  ctx.quadraticCurveTo(0, widthPx, -lengthPx / 2, 0);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (vein) {
+    ctx.strokeStyle = vein;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-lengthPx * 0.34, 0);
+    ctx.lineTo(lengthPx * 0.34, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * 512x512 RGBA alpha atlas with four 256x256 leaf-sprig sprites (quadrants)
+ * used by the hedge silhouette cards. Each sprig is a ragged cluster of ~34
+ * pointed sage leaves (procedural, no outline strokes), transparent background.
+ * Returns SRGB CanvasTexture, ClampToEdge, anisotropy 8.
+ */
+function makeSprigAtlas(): THREE.CanvasTexture {
+  const S = 512;
+  const Q = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable');
+  const tones = ['#5f7458', '#6d8365', '#7a8f72', '#879a7e', '#556a50', '#74896c'];
+  const vein = '#93a588';
+  for (let k = 0; k < 4; k++) {
+    const rnd = mulberry32(1300 + k * 37);
+    const cx = (k % 2) * Q + Q / 2;
+    const cy = Math.floor(k / 2) * Q + Q / 2;
+    // Back shadow leaves first (darker, slightly smaller), then mid + light leaves.
+    for (let layer = 0; layer < 2; layer++) {
+      const n = layer === 0 ? 16 : 20;
+      for (let i = 0; i < n; i++) {
+        const ang = rnd() * Math.PI * 2;
+        const rad = 18 + rnd() * (layer === 0 ? 30 : 42);
+        const lx = cx + Math.cos(ang) * rad;
+        const ly = cy + Math.sin(ang) * rad;
+        const len = (layer === 0 ? 50 : 44) + rnd() * 46; // 44..96 px leaf length
+        const wid = len * (0.22 + rnd() * 0.1);
+        const rot = ang + (rnd() - 0.5) * 0.9;
+        const tone = layer === 0
+          ? tones[4 + Math.floor(rnd() * 2)]
+          : tones[Math.floor(rnd() * 4)];
+        drawSpriteLeaf(ctx, lx, ly, len, wid, rot, tone, layer === 0 ? undefined : vein);
+      }
+    }
+    // A few central leaves to fill the sprig heart (no empty hole).
+    for (let i = 0; i < 8; i++) {
+      const ang = rnd() * Math.PI * 2;
+      drawSpriteLeaf(ctx, cx, cy, 36 + rnd() * 26, 12 + rnd() * 6, ang, tones[1 + Math.floor(rnd() * 3)], vein);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 512x512 RGBA alpha atlas with TWO procedural conifer sprites (left and right
+ * halves, each 256x512 px): a tapered trunk + 10 drooping ragged bough tiers of
+ * pointed sage needle dabs, transparent background so the silhouette is feathery
+ * (replaces solid cone tiers that read as texture-on-a-cone). Tree drawn 496 px
+ * tall (world 3.5–4.4 m when mapped to a card height). SRGB, ClampToEdge.
+ */
+function makeConiferAtlas(): THREE.CanvasTexture {
+  const S = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable');
+  const tones = ['#5d7356', '#698063', '#748b6d', '#81977a', '#52684d'];
+  for (let v = 0; v < 2; v++) {
+    const rnd = mulberry32(1600 + v * 53);
+    const cx = v * 256 + 128;
+    // Tapered trunk (bottom y=502 → top y=30), muted warm bark.
+    ctx.fillStyle = '#6b6154';
+    ctx.beginPath();
+    ctx.moveTo(cx - 5, 502);
+    ctx.lineTo(cx + 5, 502);
+    ctx.lineTo(cx + 1.5, 26);
+    ctx.lineTo(cx - 1.5, 26);
+    ctx.closePath();
+    ctx.fill();
+    // 10 drooping bough tiers from the bottom up; widest at the skirt.
+    const tiers = 10;
+    for (let i = 0; i < tiers; i++) {
+      const t = i / (tiers - 1); // 0 bottom .. 1 top
+      const y = 486 - t * 440;
+      const halfW = 8 + 102 * Math.pow(1 - t, 0.85) * (0.9 + rnd() * 0.18);
+      for (const side of [-1, 1]) {
+        const sHalf = halfW * (0.82 + rnd() * 0.24);
+        // Soft backing bough wedge (mid sage, no dark edges) for mass.
+        ctx.fillStyle = tones[2 + Math.floor(rnd() * 2)];
+        ctx.beginPath();
+        ctx.moveTo(cx, y - 17);
+        ctx.quadraticCurveTo(cx + side * sHalf * 0.55, y - 2, cx + side * sHalf, y + 12 + rnd() * 8);
+        ctx.quadraticCurveTo(cx + side * sHalf * 0.5, y + 15, cx, y + 5);
+        ctx.closePath();
+        ctx.fill();
+        // Ragged needle dabs fanning outward along the bough for a feathered edge.
+        const dabs = 9;
+        for (let k = 1; k <= dabs; k++) {
+          const f = k / dabs;
+          const bx = cx + side * sHalf * f + (rnd() - 0.5) * 8;
+          const by = y + 6 + f * (10 + rnd() * 8) + (rnd() - 0.5) * 10;
+          const len = 20 + rnd() * 20 - f * 4;
+          const wid = len * (0.24 + rnd() * 0.12);
+          const ang = side > 0 ? 0.45 + rnd() * 0.5 : Math.PI - 0.45 - rnd() * 0.5;
+          const tone = tones[Math.floor(rnd() * 4)];
+          const droop = side > 0 ? 0.35 : -0.35;
+          drawSpriteLeaf(ctx, bx, by, len, wid, ang + droop, tone, k < 4 ? '#90a388' : undefined);
+        }
+        // A few upward needle tufts near the tier shoulder to break the tier lip.
+        for (let k = 0; k < 3; k++) {
+          const f = 0.25 + rnd() * 0.55;
+          const bx = cx + side * sHalf * f;
+          const by = y + 2 + rnd() * 10;
+          const ang = side > 0 ? -0.5 + rnd() * 0.5 : Math.PI + 0.5 - rnd() * 0.5;
+          drawSpriteLeaf(ctx, bx, by, 16 + rnd() * 12, 5 + rnd() * 3, ang, tones[1 + Math.floor(rnd() * 2)]);
+        }
+      }
+    }
+    // Ragged leader tip at the top.
+    for (let k = 0; k < 7; k++) {
+      const ang = -Math.PI / 2 + (rnd() - 0.5) * 1.4;
+      drawSpriteLeaf(ctx, cx + (rnd() - 0.5) * 8, 30 + rnd() * 22, 20 + rnd() * 18, 6 + rnd() * 3, ang, tones[Math.floor(rnd() * 3)], '#90a388');
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Irregular noise-displaced ellipsoid mass for hedge lobes. SphereGeometry(1, 14, 10)
+ * displaced with deterministic sin/cos noise, then scaled by the real-world radii
+ * rx/ry/rz (metres). Per-lobe UV offset (seed-derived) breaks tile repetition.
+ * computeVertexNormals() for smooth shading.
+ */
+function blobGeometry(rx: number, ry: number, rz: number, seed: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(1, 14, 10); // base unit sphere, 14 width / 10 height segments
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Deterministic noise (same spirit as reference): lumpy ellipsoid surface.
+    const n =
+      0.14 * Math.sin(x * 4.1 + seed) * Math.cos(z * 3.7 + seed * 0.7) +
+      0.09 * Math.sin(y * 6.3 + seed * 1.3) +
+      0.06 * Math.cos(x * 7.7 + y * 5.1 + z * 4.9 + seed);
+    const k = 1 + n; // radius multiplier ~1 ± noise
+    pos.setXYZ(i, x * rx * k, y * ry * k, z * rz * k); // scale unit sphere to rx/ry/rz metres
+  }
+  const uv = g.attributes.uv as THREE.BufferAttribute | undefined;
+  if (uv) {
+    const du = ((seed * 137) % 100) / 100; // per-lobe UV offset u (0..1)
+    const dv = ((seed * 211) % 100) / 100; // per-lobe UV offset v (0..1)
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + du, uv.getY(i) + dv);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 // ---------------------------------------------------------------------------
@@ -500,27 +887,60 @@ function buildEngawaDeck(woodMat: THREE.MeshStandardMaterial): THREE.Mesh {
 // canopy (two meshes). Real-world sizes stated in metres below.
 // ---------------------------------------------------------------------------
 
+/** One hedge lobe descriptor (noise-displaced ellipsoid, real-world radii in metres). */
+interface HedgeLobe {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  seed: number;
+  mass: number;
+}
+
 /**
- * Hedge slabs behind the tray: each 2.2–3.2 m wide, 1.3–1.8 m tall, 0.6 m deep,
- * laid at HEDGE_Z (-4.8 m) behind the tray (z ~-4.4 .. -5.2). Five slabs merged
- * into one geometry → one draw call. Real-world sizes in metres below.
+ * Deterministic hedge lobe layout shared by the hedge core blobs and the
+ * silhouette sprig cards (same rng call order as the O3 iter-1/2 layout, so
+ * hedge positions/sizes stay unchanged).
+ */
+function hedgeLobes(): HedgeLobe[] {
+  const rnd = mulberry32(505); // deterministic hedge scatter seed
+  const lobes: HedgeLobe[] = [];
+  for (let i = 0; i < 5; i++) {
+    const w = HEDGE_MIN_W + rnd() * (HEDGE_MAX_W - HEDGE_MIN_W); // 2.2–3.2 m wide mass
+    const h = HEDGE_MIN_H + rnd() * (HEDGE_MAX_H - HEDGE_MIN_H); // 1.3–1.8 m tall mass
+    // x spread across the back run (-4 .. 4), evenly spaced with slight jitter.
+    const x = -4 + (i + 0.5) * 1.7 + (rnd() - 0.5) * 0.5; // irregular mass x spread (-4..4) with jitter
+    for (let j = 0; j < 3; j++) {
+      const rx = w * (0.26 + rnd() * 0.1); // lobe x-radius 0.57–1.15 m
+      const ry = h * (0.36 + rnd() * 0.12); // lobe y-radius 0.47–1.05 m
+      const rz = 0.32 + rnd() * 0.12; // lobe z-radius 0.32–0.44 m (~0.6–0.7 m deep mass)
+      const ox = (j - 1) * w * 0.27 + (rnd() - 0.5) * 0.3; // lobe x-offset, overlapping
+      const oy = ry * (0.82 + rnd() * 0.15); // lobe centre y, base near ground (y = 0)
+      const oz = HEDGE_Z + (rnd() - 0.5) * 0.35; // lobe z around HEDGE_Z (-4.8)
+      lobes.push({ x: x + ox, y: oy, z: oz, rx, ry, rz, seed: 505 + i * 13 + j * 7, mass: i });
+    }
+  }
+  return lobes;
+}
+
+/**
+ * Five irregular layered hedge masses behind the tray. Each mass is 3 overlapping
+ * noise-displaced blob ellipsoids, total mass 2.2–3.2 m wide, 1.3–1.8 m tall, ~0.6–0.7 m
+ * deep, centred around HEDGE_Z (-4.8), bases sitting on the ground (lowest point near
+ * y = 0), x spread across -4..4. Merged into ONE mesh 'hedges' (textured canopy
+ * material) → one draw call. Alpha-cutout sprig cards (buildHedgeSprigs) break the
+ * outer silhouette. Real-world sizes in metres below.
  */
 function buildHedges(foliageMat: THREE.MeshStandardMaterial): THREE.Mesh {
-  const rnd = mulberry32(505); // deterministic hedge scatter seed
   const geos: THREE.BufferGeometry[] = [];
-  // Five hedge slabs, each 2.2–3.2 m wide, 1.3–1.8 m tall, 0.6 m deep.
-  for (let i = 0; i < 5; i++) {
-    const w = HEDGE_MIN_W + rnd() * (HEDGE_MAX_W - HEDGE_MIN_W); // 2.2–3.2 m wide
-    const h = HEDGE_MIN_H + rnd() * (HEDGE_MAX_H - HEDGE_MIN_H); // 1.3–1.8 m tall
-    const d = 0.6; // 0.6 m deep hedge slab
-    // x spread across the back run (-4 .. 4), z at HEDGE_Z (-4.8).
-    const x = -4 + rnd() * 8;
-    const g = new THREE.BoxGeometry(w, h, d); // w x h x 0.6 m hedge slab
-    // Centre y so the base sits on the ground (y = 0) and the top lands at h.
-    g.translate(x, h / 2, HEDGE_Z);
+  for (const lobe of hedgeLobes()) {
+    const g = blobGeometry(lobe.rx, lobe.ry, lobe.rz, lobe.seed);
+    g.translate(lobe.x, lobe.y, lobe.z);
     geos.push(g);
   }
-  const merged = mergeGeometries(geos); // merge 5 hedges → one geometry, one draw call
+  const merged = mergeGeometries(geos); // merge irregular hedge blobs -> one geometry, one draw call
   const m = new THREE.Mesh(merged, foliageMat);
   m.name = 'hedges';
   m.castShadow = true;
@@ -529,36 +949,96 @@ function buildHedges(foliageMat: THREE.MeshStandardMaterial): THREE.Mesh {
 }
 
 /**
- * Conifers: tall cone trees, base radius 0.3–0.5 m, height 3.5–5.5 m, scattered
- * on the perimeter outside the tray footprint (half 1.6 x 1.1). Four cones merged
- * into one geometry → one draw call. Real-world sizes in metres below.
+ * Hedge silhouette sprig cards (O3 iter 3): 7 crossed 2-plane alpha-cutout leaf
+ * sprigs per lobe (15 lobes → 105 cards, 0.34–0.56 m spans in metres) placed on
+ * the outer/upper ellipsoid surface so their ragged leaf edges extend past the
+ * smooth blob contour. One merged geometry 'hedge-sprigs' → one draw call.
  */
-function buildConifers(foliageMat: THREE.MeshStandardMaterial): THREE.Mesh {
-  // Layered conifers behind the garden wall (z <= -4.6, outside top-down tray frame),
-  // 3.4-4.4 m tall, 3 stacked cone tiers each -> mid-poly conifer read instead of a blob.
-  const specs: Array<[number, number, number]> = [
-    [-5.8, -4.6, 3.5], // 3.5 m tall layered conifer, back-left beyond wall
-    [-4.2, -6.0, 4.3], // 4.3 m tall layered conifer, back-left
-    [-2.2, -6.4, 3.9], // 3.9 m tall layered conifer, back-centre
-    [1.4, -6.4, 4.4],  // 4.4 m tall layered conifer, back-centre-right
-    [5.2, -5.4, 3.6],  // 3.6 m tall layered conifer, back-right beyond wall
-  ];
+function buildHedgeSprigs(sprigMat: THREE.MeshStandardMaterial): THREE.Mesh {
+  const rnd = mulberry32(606);
+  const base = mergeGeometries([
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2),
+  ])!;
   const geos: THREE.BufferGeometry[] = [];
-  for (const [x, z, h] of specs) {
-    // Three stacked cone tiers per conifer: lower 0.5h tall, mid 0.38h, top 0.28h.
-    const tiers: Array<[number, number, number]> = [
-      [h * 0.24, h * 0.5, h * 0.25],      // base radius 0.24h, tier height 0.5h, centre y 0.25h
-      [h * 0.18, h * 0.38, h * 0.55],     // mid tier
-      [h * 0.12, h * 0.28, h * 0.84],     // top tier
-    ];
-    for (const [r, th, cy] of tiers) {
-      const g = new THREE.ConeGeometry(r, th, 7); // layered cone tier, metres
-      g.translate(x, cy, z);
+  for (const lobe of hedgeLobes()) {
+    for (let k = 0; k < 7; k++) {
+      const g = base.clone();
+      // Map the crossed card UVs onto one 256x256 quadrant of the 512 sprig atlas.
+      const q = Math.floor(rnd() * 4);
+      const u0 = (q % 2) * 0.5;
+      const v0 = Math.floor(q / 2) * 0.5;
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, u0 + uv.getX(i) * 0.5, v0 + uv.getY(i) * 0.5);
+      }
+      const s = 0.34 + rnd() * 0.22; // 0.34–0.56 m sprig card span (metres)
+      g.scale(s, s, s);
+      g.rotateY(rnd() * Math.PI * 2);
+      g.rotateX((rnd() - 0.5) * 0.5);
+      // Position on the lobe's outer/upper surface (unit direction × radii × 0.94).
+      const phi = rnd() * Math.PI * 2;
+      const elev = -0.12 + rnd() * 1.12; // mostly outward / upward
+      const dx = Math.cos(elev) * Math.cos(phi);
+      const dy = Math.sin(elev);
+      const dz = Math.cos(elev) * Math.sin(phi);
+      const px = lobe.x + dx * lobe.rx * 0.94;
+      const py = Math.max(0.16, lobe.y + dy * lobe.ry * 0.94);
+      const pz = lobe.z + dz * lobe.rz * 0.94;
+      g.translate(px, py, pz);
       geos.push(g);
     }
   }
-  const merged = mergeGeometries(geos);
-  const m = new THREE.Mesh(merged, foliageMat);
+  const merged = mergeGeometries(geos); // merge sprig cards -> one geometry, one draw call
+  const m = new THREE.Mesh(merged, sprigMat);
+  m.name = 'hedge-sprigs';
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+/**
+ * Conifers (O3 iter 3): 5 tall conifers, height 3.5–4.4 m, scattered on the
+ * perimeter outside the tray footprint (z <= -4.6). Each conifer is THREE
+ * crossed vertical alpha-cutout sprite planes (0°/60°/120°, card width 0.72 ×
+ * height in metres, base at y = 0) sampling the procedural ragged-bough conifer
+ * atlas → feathery irregular silhouette at distance instead of smooth cone
+ * tiers (no cone lips, no concentric UV banding). 15 planes merged into ONE
+ * geometry 'conifers' → one draw call. Real-world sizes in metres below.
+ */
+function buildConifers(cardMat: THREE.MeshStandardMaterial): THREE.Mesh {
+  // Layered conifers behind the garden wall (z <= -4.6, outside top-down tray frame),
+  // 3.5–4.4 m tall, 3 crossed ragged sprite cards each.
+  const specs: Array<[number, number, number]> = [
+    [-5.8, -4.6, 3.5], // 3.5 m tall conifer, back-left beyond wall
+    [-4.2, -6.0, 4.3], // 4.3 m tall conifer, back-left
+    [-2.2, -6.4, 3.9], // 3.9 m tall conifer, back-centre
+    [1.4, -6.4, 4.4],  // 4.4 m tall conifer, back-centre-right
+    [5.2, -5.4, 3.6],  // 3.6 m tall conifer, back-right beyond wall
+  ];
+  const geos: THREE.BufferGeometry[] = [];
+  for (let si = 0; si < specs.length; si++) {
+    const [x, z, h] = specs[si];
+    const w = h * 0.72; // card width 0.72 × height in metres (sprite tree fills ~86% width)
+    const variant = si % 2; // left/right half of the 512 conifer atlas
+    const u0 = variant * 0.5;
+    const yaw0 = (si * 0.83) % (Math.PI / 3);
+    for (let pi = 0; pi < 3; pi++) {
+      const g = new THREE.PlaneGeometry(w, h); // w x h m vertical card
+      const pos = g.attributes.position as THREE.BufferAttribute;
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        // Plane centred at origin → lift so the card base sits at y = 0.
+        pos.setY(i, pos.getY(i) + h / 2);
+        uv.setXY(i, u0 + uv.getX(i) * 0.5, uv.getY(i));
+      }
+      g.rotateY(yaw0 + (pi * Math.PI) / 3);
+      g.translate(x, 0, z);
+      geos.push(g);
+    }
+  }
+  const merged = mergeGeometries(geos); // merge crossed sprite cards -> one geometry, one draw call
+  const m = new THREE.Mesh(merged, cardMat);
   m.name = 'conifers';
   m.castShadow = true;
   m.receiveShadow = true;
@@ -569,7 +1049,9 @@ function buildConifers(foliageMat: THREE.MeshStandardMaterial): THREE.Mesh {
  * ONE hero Japanese maple/cherry at HERO_X (2.95) / HERO_Z (-2.45), back-right
  * corner. Tapered trunk 2.4–2.8 m (base radius 0.15 m → top radius 0.05 m), and
  * ~23 blossom cards (BLOSSOM_COUNT) scattered over/near the tray corner in the
- * two blossom tints (#e8b4c4 / #f2d4d9). Trunk is one mesh; the blossom canopy is
+ * two blossom tints (#e8b4c4 / #f2d4d9), with the same canvas-canopy treatment
+ * as the hedges/conifers (O3 iter 3: pink blossom canopy texture + Leaf001
+ * normal) rather than bare colour. Trunk is one mesh; the blossom canopy is
  * split into two merged meshes (one per tint) → two draw calls for the canopy.
  * Real-world sizes in metres below.
  */
@@ -656,7 +1138,17 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   const soilMat = soilMaterial(textures.soil);
   const pavingMat = pavingMaterial(textures.paving);
   const woodMat = woodMaterial(textures.wood);
-  const foliageMat = foliageMaterial('#5f7a45'); // moss base tint, real-world scale below
+  const foliageMat = foliageMaterial('#5f7a45'); // moss/fern ground flora tint (colour-only)
+  // O3 iter 3: hedge core canopy is a 512 tileable sage canvas built from a
+  // luminance-cutout Leaf001 source (no black boxes); conifers use crossed
+  // alpha-cutout ragged conifer sprite cards; hedge sprig cards break the
+  // hedge blob silhouette. Card materials share the Leaf001 normal map.
+  const canopyTex = textures.foliage
+    ? makeFoliageCanopyTexture(textures.foliage, GREEN_CANOPY, 909)
+    : undefined;
+  const floraMat = foliageMaterial('#e6efd6', canopyTex ?? textures.foliage, textures.foliageNormal);
+  const sprigMat = foliageCardMaterial('#e6efd6', makeSprigAtlas(), textures.foliageNormal);
+  const coniferMat = foliageCardMaterial('#e6efd6', makeConiferAtlas(), textures.foliageNormal);
 
   // W1: perimeter ground — soil base slab, flagstone apron strips, stepping stones.
   root.add(buildSoilBase(soilMat));
@@ -675,18 +1167,22 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   root.add(buildMossTufts(foliageMat));
   root.add(buildFernCards(foliageMat));
 
-  // W3: background flora — hedges, conifers, ONE hero cherry/maple.
-  root.add(buildHedges(foliageMat));
-  root.add(buildConifers(foliageMat));
+  // W3/O3: background flora — textured irregular hedges (+ silhouette sprigs),
+  // crossed-card conifers, ONE hero cherry/maple with a blossom canopy texture.
+  root.add(buildHedges(floraMat));
+  root.add(buildHedgeSprigs(sprigMat));
+  root.add(buildConifers(coniferMat));
   const heroTrunkMat = foliageMaterial('#5a4230'); // pine trunk tone
-  const heroBlossomA = foliageMaterial(BLOSSOM_A); // blossom pink #e8b4c4
-  const heroBlossomB = foliageMaterial(BLOSSOM_B); // softer blossom tint #f2d4d9
+  const blossomTex = textures.foliage
+    ? makeFoliageCanopyTexture(textures.foliage, BLOSSOM_CANOPY, 911)
+    : undefined;
+  const heroBlossomA = foliageMaterial(BLOSSOM_A, blossomTex ?? textures.foliage, textures.foliageNormal); // blossom pink #e8b4c4
+  const heroBlossomB = foliageMaterial(BLOSSOM_B, blossomTex ?? textures.foliage, textures.foliageNormal); // softer blossom tint #f2d4d9
   root.add(buildHeroTree(heroTrunkMat, heroBlossomA, heroBlossomB));
 
-  // update(preset): read scene.userData.worldPalette (set by applyLighting) and
-  // tint the foliage meshes via .color.set, mirroring src/world.ts lines 511-516.
-  // The scene is derived from root.parent (main.ts adds the group to the scene).
-  // Per-preset foliage/blossom tints (keep soil/paving/wood albedo untouched!).
+  // update(preset): tint the foliage/blossom materials per lighting preset via
+  // .color.set (soil/paving/wood albedo stay untouched; visibility is owned by
+  // main.ts camera containment and is never changed here).
   const foliageTint: Record<LightingPreset, string> = {
     morning: '#6f8a56',
     noon: '#5f7a45',
@@ -705,8 +1201,17 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
     golden: '#f6d8c4',
     moonlit: '#d6bcc6',
   };
+  const floraTint: Record<LightingPreset, string> = {
+    morning: '#eaf5de',
+    noon: '#f5f7f0', // off-white (never pure #ffffff - Ethereal rule: no pure white in scene)
+    golden: '#fff2da',
+    moonlit: '#aebfae',
+  };
   const update = (preset: LightingPreset): void => {
     foliageMat.color.set(foliageTint[preset]);
+    floraMat.color.set(floraTint[preset]);
+    sprigMat.color.set(floraTint[preset]);
+    coniferMat.color.set(floraTint[preset]);
     heroBlossomA.color.set(blossomTintA[preset]);
     heroBlossomB.color.set(blossomTintB[preset]);
   };
@@ -730,7 +1235,7 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
       drawCalls,
       tuftCount: TUFT_COUNT,
       fernCount: FERN_COUNT,
-      floraCount: 5 + 4 + 1, // hedges(5) + conifers(4) + hero tree(1) = 10 flora units
+      floraCount: 5 + 5 + 1, // hedges(5) + conifers(5) + hero tree(1) = 11 flora units
       blossomCount: BLOSSOM_COUNT,
     };
   };
