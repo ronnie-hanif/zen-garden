@@ -8,7 +8,9 @@ import { autosave, isValidGarden, normalizeGardenName, saves, uniqueGardenName, 
 import {
   OBJECT_CATEGORY_LABELS,
   OBJECT_LIBRARY,
+  createRockMossIsland,
   getObjectDef,
+  isRockType,
   measureGroupBounds,
   objectRadius,
   overlapAllowed,
@@ -79,6 +81,7 @@ interface ZenDebug {
   armObject: (type: string | null) => void;
   canPlaceAt: (type: string, x: number, z: number, scale?: number, ignoreId?: string | null) => boolean;
   auditLibrary: () => Array<{ id: string; label: string; w: number; h: number; d: number; top: number; minY: number; longest: number; footprint: number }>;
+  auditGrounding: (type: string) => Record<string, any> | null;
   getCurrentName: () => string;
   getLighting: () => LightingPreset;
   setLighting: (preset: LightingPreset) => void;
@@ -1214,10 +1217,9 @@ async function boot(): Promise<void> {
     refreshBuildHint();
   }
 
-  // ── W5 contact grounding: dark soil/moss skirt decals under placed objects ──
-  // One shared radial decal texture (soil core #342c22 -> mossy fringe #4a5a36 -> transparent edge,
-  // noisy broken rim so it blends into raked sand instead of a hard disc). The object's basin
-  // depression plus this soft skirt hides the sand-to-object seam for every object class.
+  // ── W5 contact grounding (O4): rocks sit IN a mounded moss island; other objects get a
+  //    soft, light, feathered soil-moss skirt decal (no dark stain-halo) that hides the
+  //    sand-to-object seam. The object's basin depression plus this grounding blends it in.
   let skirtMaterial: THREE.MeshStandardMaterial | null = null;
   const getSkirtMaterial = (): THREE.MeshStandardMaterial => {
     if (skirtMaterial) return skirtMaterial;
@@ -1232,30 +1234,59 @@ async function boot(): Promise<void> {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         return seed / 4294967296;
       };
+      // Precompute a 16x16 tileable value-noise grid so the rim edge is ragged/broken
+      // (irregular feathered blotches) instead of a geometric circle.
+      const NG = 16;
+      const noise = new Float32Array(NG * NG);
+      for (let k = 0; k < NG * NG; k++) noise[k] = rnd();
+      const sampleNoise = (u: number, v: number): number => {
+        const gx = (u * 0.5 + 0.5) * NG;
+        const gy = (v * 0.5 + 0.5) * NG;
+        const x0 = Math.floor(gx);
+        const y0 = Math.floor(gy);
+        const fx = gx - x0;
+        const fy = gy - y0;
+        const sx = fx * fx * (3 - 2 * fx);
+        const sy = fy * fy * (3 - 2 * fy);
+        const at = (ix: number, iy: number): number =>
+          noise[(((iy % NG) + NG) % NG) * NG + (((ix % NG) + NG) % NG)];
+        const a = at(x0, y0);
+        const b = at(x0 + 1, y0);
+        const c = at(x0, y0 + 1);
+        const d = at(x0 + 1, y0 + 1);
+        return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+      };
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
           const u = ((x + 0.5) / size) * 2 - 1;
           const v = ((y + 0.5) / size) * 2 - 1;
           const ang = Math.atan2(v, u);
-          const wobble = 1 + 0.11 * Math.sin(ang * 5 + 1.3) + 0.06 * Math.sin(ang * 11);
-          const r = Math.hypot(u, v) / wobble;
+          const ragged = sampleNoise(u, v);
+          // Irregular outline: low-frequency lobes + noise-broken fringe.
+          const wobble = 1 + 0.16 * Math.sin(ang * 3 + 1.1) + 0.1 * Math.sin(ang * 7 + 0.4) + 0.06 * Math.sin(ang * 13 + 2.0);
+          const r = Math.hypot(u, v) / (wobble * (0.82 + 0.34 * ragged));
           const i = (y * size + x) * 4;
           if (r >= 1) {
             img.data[i + 3] = 0;
             continue;
           }
           const n = rnd();
-          const core = 1 - smoothstep(0.18, 0.72, r);
-          const soilR = 54 + n * 14;
-          const soilG = 45 + n * 12;
-          const soilB = 35 + n * 10;
-          const mossR = 74 + n * 30;
-          const mossG = 90 + n * 36;
-          const mossB = 54 + n * 22;
+          const core = 1 - smoothstep(0.1, 0.55, r);
+          // Light warm earth -> muted moss edge (lighter and far more transparent than the
+          // old near-black halo), so the decal reads as a soft grounding shadow, not a stain.
+          const soilR = 84 + n * 16;
+          const soilG = 70 + n * 14;
+          const soilB = 54 + n * 12;
+          const mossR = 98 + n * 26;
+          const mossG = 114 + n * 28;
+          const mossB = 76 + n * 20;
           img.data[i] = mossR + (soilR - mossR) * core;
           img.data[i + 1] = mossG + (soilG - mossG) * core;
           img.data[i + 2] = mossB + (soilB - mossB) * core;
-          img.data[i + 3] = Math.round(235 * (1 - smoothstep(0.55, 1, r)) * (0.85 + n * 0.15));
+          // Feathered broken rim: alpha falls off earlier (0.35..0.92) and is modulated by the
+          // noise field so blotchy gaps break the silhouette into irregular lobes.
+          const fall = 1 - smoothstep(0.3, 0.94, r);
+          img.data[i + 3] = Math.round(150 * fall * (0.55 + 0.45 * ragged));
         }
       }
       ctx.putImageData(img, 0, 0);
@@ -1277,10 +1308,20 @@ async function boot(): Promise<void> {
   };
   const addGroundSkirt = (group: THREE.Group, def: ReturnType<typeof getObjectDef>): void => {
     if (!def) return;
-    // Moss patches sit flush and already carry a contact fringe; everything else gets a skirt.
+    // Moss patches sit flush and already carry their own feathered fringe; no skirt.
     if (def.id === 'moss-patch' || def.id === 'moss-twin') return;
-    // Real-world size: skirt diameter ≈ 3.3 x object footprint (extended soft soil/moss blend).
-    const radius = def.footprint * 1.65;
+    // O4: rocks sit IN a mounded moss island (radius ≈ 1.38 x rock footprint) instead of a
+    // flat dark decal. Real-world size: island dia 0.28-0.83 m for small/medium/large rocks.
+    if (isRockType(def.id)) {
+      const island = createRockMossIsland(def.footprint);
+      // Sink the island 6 mm below the group origin so its feathered rim dips into the 8 mm
+      // basin depression the rock presses into the sand (no floating rim at Low Angle).
+      island.position.y = -0.006;
+      group.add(island);
+      return;
+    }
+    // Real-world size: skirt diameter ≈ 3.1 x object footprint (soft feathered soil/moss blend).
+    const radius = def.footprint * 1.55;
     const decal = new THREE.Mesh(new THREE.CircleGeometry(radius, 28), getSkirtMaterial());
     decal.name = 'contact-skirt';
     decal.rotation.x = -Math.PI / 2;
@@ -2551,6 +2592,61 @@ async function boot(): Promise<void> {
           footprint: def.footprint,
         };
       }),
+    auditGrounding: (type) => {
+      const def = getObjectDef(type);
+      if (!def) return null;
+      // Build a throwaway placed group (no scene/state/sand mutation) and report its O4 grounding.
+      const g = createPlacedGroup({ id: 'audit', type, x: 0, z: 0, rotationY: 0, scale: 1 });
+      const island = g.getObjectByName('moss-island');
+      const skirt = g.getObjectByName('contact-skirt');
+      const fringe = g.getObjectByName('moss-fringe') as THREE.Mesh | undefined;
+      const clumps = g.getObjectByName('moss-clumps') as THREE.InstancedMesh | undefined;
+      const ib = island ? measureGroupBounds(island) : null;
+      const gb = measureGroupBounds(g);
+      let cushionPeak = 0;
+      const baseY = g.position.y; // createPlacedGroup seats the group on the sand (SAND_BASE_Y)
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && /^moss-(cushion|satellite|lobe)$/.test(m.name)) {
+          m.updateWorldMatrix(true, false);
+          const p = m.geometry.getAttribute('position');
+          const v = new THREE.Vector3();
+          for (let i = 0; i < p.count; i++) {
+            v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m.matrixWorld);
+            const localY = v.y - baseY;
+            if (localY > cushionPeak) cushionPeak = localY;
+          }
+        }
+      });
+      const fm = fringe ? (fringe.material as THREE.MeshStandardMaterial) : null;
+      const img = fm?.map?.image as HTMLCanvasElement | undefined;
+      const out = {
+        type,
+        hasIsland: !!island,
+        hasSkirt: !!skirt,
+        hasContactShadow: !!g.getObjectByName('moss-contact-shadow'),
+        island: ib ? { w: ib.w, d: ib.d, top: ib.top } : null,
+        fringe: fringe && fm
+          ? {
+              alphaTest: fm.alphaTest,
+              doubleSide: fm.side === THREE.DoubleSide,
+              hasMap: !!fm.map,
+              mapIsCanvas: !!img && img.tagName === 'CANVAS',
+              mapW: img?.width ?? 0,
+              mapH: img?.height ?? 0,
+              verts: fringe.geometry.getAttribute('position')?.count ?? 0,
+              castShadow: fringe.castShadow,
+            }
+          : null,
+        clumps: clumps ? { isInstanced: !!clumps.isInstancedMesh, count: clumps.count } : null,
+        cushionPeak: Number(cushionPeak.toFixed(4)),
+        boundsTop: Number(gb.top.toFixed(4)),
+        boundsW: Number(gb.w.toFixed(4)),
+        boundsD: Number(gb.d.toFixed(4)),
+      };
+      disposeGroup(g);
+      return out;
+    },
     getCurrentName: () => currentGardenName,
     getLighting: () => currentLighting,
     setLighting: (preset: LightingPreset) => applyLightingPreset(preset),
