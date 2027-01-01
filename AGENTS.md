@@ -2,7 +2,7 @@
 
 ## What this is
 A web-based, playable zen sand garden. The user rakes real sand in a wooden tray, builds and designs their own garden with rocks, a lantern, trees and other objects, and saves named gardens to return to later. It should feel calm, tactile and beautiful — a digital object you fidget with, not a game with winning or losing. There is no score, no timer, no fail state.
-Stack: Vite + TypeScript (strict) + Three.js (latest stable). Renderer is Three.js WebGPURenderer with automatic fallback to WebGLRenderer when WebGPU is unavailable. No backend, no accounts, no runtime external network assets, no downloaded models or textures — every model is procedural geometry and every texture is procedural (canvas / noise generated).
+Stack: Vite + TypeScript (strict) + Three.js (latest stable). Renderer is Three.js WebGPURenderer with automatic fallback to WebGLRenderer when WebGPU is unavailable. No backend, no accounts, no runtime external network assets. Models and textures were fully procedural until Dec 31, 2026; downloaded assets are now allowed under the ASSET POLICY section below (CC0-first, licence-logged, size-budgeted). Procedural remains the default where it already looks right (sand system, particles, audio).
 
 ## Commands
 - `npm run dev` — dev server on port 5173
@@ -69,7 +69,7 @@ The local model is the default worker for suitable tasks; the main (Go) model is
 - `src/style.css` — HUD styling. Calm, minimal, earth tones; UI must never cover the centre of the tray.
 
 ## Rules for every task
-1. Procedural only. No new npm dependencies beyond `three` (and Vite/TypeScript dev tooling set up in Phase 0). Never edit `package.json` or `vite.config.ts` after Phase 0 without logging why in `LOOP.md`.
+1. Assets: procedural by default, downloads allowed under ASSET POLICY below. No new npm dependencies beyond `three` (and Vite/TypeScript dev tooling set up in Phase 0). Never edit `package.json` or `vite.config.ts` after Phase 0 without logging why in `LOOP.md`.
 2. Do not change the exported names/signatures listed above. Other files depend on them.
 3. Extend working code; do not rewrite a working file wholesale unless the task says to.
 4. BUILD GATE: after each meaningful step, run `npm run build` AND `npm run selftest`. Fix errors before moving on. Never finish a phase with a failing gate.
@@ -138,6 +138,20 @@ Reference frames: `docs/concepts/` (3 Gemini frames: rake close-up with mossy ro
 - Canon: the sandbox TRAY and its mechanics stay exactly as specced — do NOT rebuild this into a full walkable courtyard (frames 2–3 show courtyards; that is their mood, not their layout). Frame 1 (rake close-up) is the primary target for sand, rock and moss materials. Floating sky lanterns in frame 3 are mood only — out of scope as objects. The frosted-glass UI language in frames 2–3 (soft translucent panels, rounded, minimal) IS canon for HUD styling.
 - De-stress rules: UI fades to near-invisible after 3 s of no UI interaction ("Zen Mode", any key/mouse to the UI brings it back); no sudden sounds, no flashing, no red anywhere in the UI; tool strokes have a soft sand sound (procedural WebAudio, very low volume) when sound is on; camera moves are damped/slowed — no snapping.
 - New realism-rubric line: score "ethereal mood" (haze, bloom restraint, particle drift, palette softness) 1–5 alongside the existing five lines in Phase 5. The gate average now covers six lines.
+
+## ASSET POLICY (player decision, Dec 31, 2026 — supersedes all procedural-only rules above where they conflict)
+Downloaded assets are allowed. The procedural-only rule produced a measured ceiling of ~2.7/5 against the Frame 1 reference across three independent scorings (L4 2.79, L8 2.59, A5 2.71); the player has lifted it to break that ceiling.
+- SOURCES: CC0 / public-domain first — ambientCG, Poly Haven, Kenney, Quaternius. Other free licences (e.g. CC-BY) only when no CC0 equivalent exists, and attribution then goes in CREDITS.md AND the README. PAID or subscription assets: never without the player's explicit approval for that specific asset.
+- LICENCE LOG (mandatory, no exceptions): every downloaded asset is recorded in `CREDITS.md` at the repo root BEFORE or IN the same commit that adds it: asset name, source page URL, licence, download date, and the files it produced. An asset without a CREDITS.md entry does not ship — treat it like a failing selftest.
+- BUDGETS: textures at 2K resolution max (1K preferred for anything not hero-close-up); models in glTF/GLB only, decimated to the project's scale needs; total downloaded-asset weight in the repo <= 75 MB; prefer compressed formats (WebP/JPEG albedo where quality allows, KTX2 if already available — no new build tooling without logging why). Runtime must still load everything locally — no hotlinking or CDN fetches at runtime.
+- DISCIPLINE UNCHANGED: build + selftest gates, FPS floor 55 (look budget >= 90 at 1440x900), before/after screenshot proof for visual changes, @vision-reviewer as the only visual scorer, one technique per loop, commit per loop. Downloaded assets replace procedural TECHNIQUE, not the validation protocol.
+- Keep procedural where it already wins: the sand heightfield system, particles, and WebAudio sound stay procedural and untouched unless a loop explicitly scopes them.
+
+## LOOK PASS (player order, Dec 31, 2026 — current priority: look first, mechanics later)
+The 30-loop program is complete (30/30, Noon gate 4.2). The player has directed: get the LOOK down first, then drill mechanics. Until the Look Pass closes, do not start mechanics work.
+- Primary reference: Frame 1 in `docs/concepts/` (rake close-up) is the material target. The measured gaps, in priority order: (1) rocks read faceted/low-poly — Stone PBR has scored 4.0 at every checkpoint (M10/M20/M30); (2) moss reads flat/tinted, not fuzzy or volumetric — moss patches also read as flat pasted shapes with no height or contact shadow; (3) sand is matte — no glint/sparkle in raking light; (4) the overhanging branch reads disconnected/floating at some framings; (5) Low Angle background silhouettes read as smooth low-poly blobs.
+- Targets for the Look Pass: Stone PBR >= 4.5 and Noon gate average >= 4.5 on the six-line rubric, scored from BUILT-output screenshots (production build, computed/rendered checks — the M26 lesson: source-level audits do not cover build output). Downloaded assets are now allowed under ASSET POLICY (player decision, Dec 31, 2026 — the procedural-only ceiling measured ~2.7/5 vs Frame 1 across three independent scorings). No new npm dependencies. FPS gate >= 55 stands; if a material technique costs more than ~10 FPS at 1440x900, simplify it rather than shipping it.
+- Parked for the mechanics phase (do NOT work on these during the Look Pass; log any new findings under this heading): Reset View returns to the app default camera, not the draft-restored camera (mismatch observed Dec 31, unverified as bug); right HUD panel overflows/clips at narrow viewport widths (~890 px observed); brush-feel and mechanics drilling generally.
 
 ## Browser automation
 Use `agent-browser` for browser automation and visual checks. Before the first use in a session, run `agent-browser skills get core` and follow it. Prefer agent-browser screenshots for visual/realism scoring.
