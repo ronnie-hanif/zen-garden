@@ -325,6 +325,10 @@ async function boot(): Promise<void> {
   controls.screenSpacePanning = false;
   // Rake mode: left button belongs to raking; right-drag orbits, middle-drag pans, wheel zooms.
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+  // Touch gestures: rake mode disables one-finger orbit (ONE = null); two fingers twist-orbit + pinch-zoom.
+  // (OrbitControls falls through to _STATE.NONE when ONE is null, so a single finger never orbits.)
+  controls.touches.ONE = null;
+  controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
   controls.update();
 
   // Ground beyond the tray: 120 m across so the radial clearing texture (inner 0-6 m, mid ~20 m,
@@ -588,17 +592,17 @@ async function boot(): Promise<void> {
   const hintFor = (tool: ToolId): string => {
     switch (tool) {
       case 'rake':
-        return 'Drag on the sand to rake · Right-drag to orbit · Wheel to zoom';
+        return 'Drag on the sand to rake · Two fingers orbit & pinch · Right-drag orbits · Wheel zooms';
       case 'smooth':
-        return 'Drag across grooves to smooth them level · Right-drag to orbit';
+        return 'Drag across grooves to smooth them · Two fingers orbit & pinch';
       case 'round-rake':
-        return 'Click the sand to press concentric rings';
+        return 'Tap the sand to press concentric rings · Two fingers orbit & pinch';
       case 'stick':
-        return 'Drag to draw freehand lines in the sand';
+        return 'Drag to draw freehand lines · Two fingers orbit & pinch';
       case 'mound':
-        return 'Drag gently to raise a smooth hill';
+        return 'Drag gently to raise a smooth hill · Two fingers orbit & pinch';
       case 'pattern':
-        return 'Click the sand to stamp the chosen pattern';
+        return 'Tap the sand to stamp the chosen pattern · Two fingers orbit & pinch';
     }
   };
 
@@ -688,6 +692,9 @@ async function boot(): Promise<void> {
   updateBrushRingRadius();
 
   // ── Rake pointer interaction ───────────────────────────────────────────
+  // Touch pointer tracking: 2+ simultaneous fingers mean an orbit/zoom gesture, not a rake stroke.
+  const touchPointers = new Set<number>();
+
   interface ActiveStroke {
     pointerId: number;
     tool: ToolId;
@@ -695,6 +702,7 @@ async function boot(): Promise<void> {
     lastStampZ: number;
     spacing: number;
     stamped: number;
+    historyBefore: number;
   }
   let activeStroke: ActiveStroke | null = null;
 
@@ -725,14 +733,17 @@ async function boot(): Promise<void> {
   };
 
   const onRakePointerDown = (ev: PointerEvent): void => {
+    // Two or more fingers on the canvas means an orbit/zoom gesture, not a rake stroke.
+    if (touchPointers.size >= 2) return;
     if (ev.button !== 0 || activeStroke) return;
     const hit = pointerToSand(ev);
     if (!hit || !hit.inside) return;
     const def = TOOLS.find((t) => t.id === activeTool);
     if (!def) return;
     ev.preventDefault();
-    // Capture-phase stop: OrbitControls must never see a pointerdown that belongs to raking.
-    ev.stopImmediatePropagation();
+    // Capture-phase stop: OrbitControls must never see a mouse pointerdown that belongs to raking.
+    // Touch pointerdowns must still reach OrbitControls so it can track finger #1 for a two-finger gesture.
+    if (ev.pointerType !== 'touch') ev.stopImmediatePropagation();
     // A single click stamps; a drag keeps stamping along the stroke inside one undo group.
     if (def.singleStamp) {
       sandField.beginStroke();
@@ -741,7 +752,12 @@ async function boot(): Promise<void> {
       ambient.playSandStroke(0.8);
       return;
     }
-    canvas.setPointerCapture(ev.pointerId);
+    try {
+      canvas.setPointerCapture(ev.pointerId);
+    } catch {
+      // Best-effort capture: some browsers throw when the pointer is already captured elsewhere.
+    }
+    const historyBefore = sandField.historyVersion;
     sandField.beginStroke();
     stampAt(activeTool, hit.x, hit.z, 0);
     ambient.playSandStroke(0.8);
@@ -752,12 +768,15 @@ async function boot(): Promise<void> {
       lastStampZ: hit.z,
       spacing: stampSpacingFor(activeTool, brushSettings),
       stamped: 1,
+      historyBefore,
     };
     brushRing.visible = false;
   };
 
   const onRakePointerMove = (ev: PointerEvent): void => {
     if (mode !== 'rake') return;
+    // Multi-touch: OrbitControls owns the gesture; do not stamp into the sand.
+    if (touchPointers.size >= 2) return;
     if (!activeStroke || activeStroke.pointerId !== ev.pointerId) {
       updateHoverRing(ev);
       return;
@@ -801,6 +820,23 @@ async function boot(): Promise<void> {
     sandField.endStroke();
     activeStroke = null;
     if (canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
+  };
+
+  /** Cancels an active one-finger rake stroke when a second finger arrives: multi-touch is an orbit/zoom gesture, not raking. */
+  const cancelRakeStrokeForTouch = (): void => {
+    if (!activeStroke) return;
+    const stroke = activeStroke;
+    try {
+      if (canvas.hasPointerCapture(stroke.pointerId)) canvas.releasePointerCapture(stroke.pointerId);
+    } catch {
+      // Best-effort: capture release can throw if the pointer already left the canvas.
+    }
+    // Close the stroke group first, then restore the pre-stroke sand only if this stroke actually
+    // committed an undo snapshot (guards against undoing an earlier unrelated stroke).
+    sandField.endStroke();
+    if (sandField.historyVersion !== stroke.historyBefore) sandField.undo();
+    activeStroke = null;
+    brushRing.visible = false;
   };
 
   // ── Build Mode: library, placement, drag, rotate, scale, delete ────────
@@ -1301,7 +1337,30 @@ async function boot(): Promise<void> {
     requestShadowUpdate();
   }
 
+  // ── Mobile dock: phone-width panels open as sheets via the dock buttons ──
+  const mobileToolsBtn = $<HTMLButtonElement>('mobile-tools-btn');
+  const mobileGardenBtn = $<HTMLButtonElement>('mobile-garden-btn');
+  const rightPanelEl = $('right-panel');
+  const closeMobilePanels = (): void => {
+    leftPanel.classList.remove('mobile-open');
+    rightPanelEl.classList.remove('mobile-open');
+    mobileToolsBtn.setAttribute('aria-expanded', 'false');
+    mobileGardenBtn.setAttribute('aria-expanded', 'false');
+  };
+  const toggleMobilePanel = (panel: HTMLElement, btn: HTMLButtonElement): void => {
+    const opening = !panel.classList.contains('mobile-open');
+    closeMobilePanels();
+    if (opening) {
+      panel.classList.add('mobile-open');
+      btn.setAttribute('aria-expanded', 'true');
+      panel.scrollTop = 0;
+    }
+  };
+  mobileToolsBtn.addEventListener('click', () => toggleMobilePanel(leftPanel, mobileToolsBtn));
+  mobileGardenBtn.addEventListener('click', () => toggleMobilePanel(rightPanelEl, mobileGardenBtn));
+
   function setMode(next: 'rake' | 'build'): void {
+    closeMobilePanels();
     if (activeStroke) {
       sandField.endStroke();
       activeStroke = null;
@@ -1319,9 +1378,19 @@ async function boot(): Promise<void> {
       mode === 'rake'
         ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
         : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+    // Touch gestures per mode: rake disables one-finger orbit (ONE = null); two fingers twist-orbit + pinch-zoom.
+    // Build: one finger rotates the camera, two fingers dolly + rotate.
+    if (mode === 'rake') {
+      controls.touches.ONE = null;
+      controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+    } else {
+      controls.touches.ONE = THREE.TOUCH.ROTATE;
+      controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+    }
     canvas.classList.toggle('mode-rake', mode === 'rake');
     canvas.classList.toggle('mode-build', mode === 'build');
     leftPanel.hidden = mode !== 'rake';
+    mobileToolsBtn.hidden = mode !== 'rake';
     buildSection.hidden = mode !== 'build';
     // In Build Mode the Object Library moves to the top of the right panel; Rake Mode puts Camera/Light first.
     const rp = document.getElementById('right-panel');
@@ -1338,7 +1407,7 @@ async function boot(): Promise<void> {
       setArmedUI();
       setHint(hintFor(activeTool));
     } else {
-      setHint('Build Mode — pick an object from the library · Drag objects to move · Left-drag empty space to orbit');
+      setHint('Build Mode — pick an object · Drag to move · One finger orbits · Two fingers zoom + orbit');
       refreshBuildHint();
     }
     updateSelectionRing();
@@ -1351,12 +1420,20 @@ async function boot(): Promise<void> {
   canvas.addEventListener(
     'pointerdown',
     (ev) => {
+      // Touching the sand closes any open phone panel sheet first.
+      closeMobilePanels();
+      if (ev.pointerType === 'touch') touchPointers.add(ev.pointerId);
+      // Second+ finger in rake mode: cancel the one-finger rake stroke; OrbitControls takes over the gesture.
+      if (mode === 'rake' && touchPointers.size >= 2) cancelRakeStrokeForTouch();
       if (mode === 'rake') {
         const before = activeStroke;
         const prevRedo = sandField.historyVersion;
         onRakePointerDown(ev);
         // If the rake handler accepted the gesture it either started a stroke or pushed history.
-        if (before !== activeStroke || prevRedo !== sandField.historyVersion) ev.stopImmediatePropagation();
+        // Touch gestures are left for OrbitControls: no stopImmediatePropagation on touch.
+        if (before !== activeStroke || prevRedo !== sandField.historyVersion) {
+          if (ev.pointerType !== 'touch') ev.stopImmediatePropagation();
+        }
       } else {
         onBuildPointerDown(ev);
       }
@@ -1368,16 +1445,21 @@ async function boot(): Promise<void> {
     else onBuildPointerMove(ev);
   });
   canvas.addEventListener('pointerup', (ev) => {
+    if (ev.pointerType === 'touch') touchPointers.delete(ev.pointerId);
     if (mode === 'rake') finishRakeStroke(ev, true);
     else finishBuildPointer(ev, false);
   });
   canvas.addEventListener('pointercancel', (ev) => {
+    if (ev.pointerType === 'touch') touchPointers.delete(ev.pointerId);
     if (mode === 'rake') finishRakeStroke(ev, false);
     else finishBuildPointer(ev, true);
   });
   canvas.addEventListener('pointerleave', () => {
     if (!activeStroke) brushRing.visible = false;
     if (!buildDrag) buildRing.visible = false;
+  });
+  canvas.addEventListener('lostpointercapture', (ev) => {
+    if (ev.pointerType === 'touch') touchPointers.delete(ev.pointerId);
   });
   canvas.addEventListener('wheel', onCanvasWheel, { passive: false, capture: true });
 

@@ -1936,6 +1936,176 @@ async function main() {
         `moved (${s3Moved.pos.map((v) => v.toFixed(2)).join(', ')}) -> reset (${s3Reset.pos.map((v) => v.toFixed(3)).join(', ')}); target (${s3Reset.target.map((v) => v.toFixed(3)).join(', ')}); active "${s3Reset.active}"; errors ${s3Errors.length}`,
       );
       await s3Ctx.close();
+
+      // ── S4 touch input at phone viewport 390x844 ──
+      const s4Ctx = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        isMobile: true,
+      });
+      const s4Page = await s4Ctx.newPage();
+      const s4Errors = [];
+      s4Page.on('console', (msg) => {
+        if (msg.type() === 'error') s4Errors.push(msg.text());
+      });
+      s4Page.on('pageerror', (err) => s4Errors.push(`pageerror: ${err.message}`));
+      await s4Page.goto(`${baseUrl}?renderer=webgl&selftest=1`, { waitUntil: 'domcontentloaded' });
+      await s4Page.waitForFunction(() => document.body.dataset.ready === 'true' && window.__zen?.ready === true, null, { timeout: 20000 });
+      await s4Page.waitForTimeout(400);
+      const s4Center = await s4Page.evaluate(() => window.__zen.worldToScreen(0, 0.09, 0));
+      const s4Layout = await s4Page.evaluate((c) => {
+        const dock = document.getElementById('mobile-dock');
+        const lp = document.getElementById('left-panel');
+        const rp = document.getElementById('right-panel');
+        const hint = document.getElementById('hint-bar');
+        const at = document.elementFromPoint(c.x, c.y);
+        return {
+          dock: getComputedStyle(dock).display,
+          left: getComputedStyle(lp).display,
+          right: getComputedStyle(rp).display,
+          hintDisplay: getComputedStyle(hint).display,
+          hintText: hint.textContent?.trim() ?? '',
+          atCenter: at?.id ?? at?.className ?? at?.tagName ?? '',
+        };
+      }, s4Center);
+      await s4Page.tap('#mobile-tools-btn');
+      await s4Page.waitForTimeout(120);
+      const s4ToolsOpen = await s4Page.evaluate(() => ({
+        leftClass: document.getElementById('left-panel').className,
+        display: getComputedStyle(document.getElementById('left-panel')).display,
+      }));
+      await s4Page.tap('#mobile-garden-btn');
+      await s4Page.waitForTimeout(120);
+      const s4GardenOpen = await s4Page.evaluate(() => ({
+        leftClass: document.getElementById('left-panel').className,
+        rightClass: document.getElementById('right-panel').className,
+        rightDisplay: getComputedStyle(document.getElementById('right-panel')).display,
+      }));
+      await s4Page.tap('#mobile-garden-btn');
+      await s4Page.waitForTimeout(120);
+      const s4Closed = await s4Page.evaluate(() => ({
+        rightClass: document.getElementById('right-panel').className,
+        rightDisplay: getComputedStyle(document.getElementById('right-panel')).display,
+      }));
+      check(
+        'S4 (a): phone 390x844 layout makes tray centre touchable (panels collapsed to dock; dock opens/closes tools + garden sheets; touch hint visible)',
+        s4Errors.length === 0 &&
+          s4Layout.dock === 'flex' &&
+          s4Layout.left === 'none' &&
+          s4Layout.right === 'none' &&
+          s4Layout.atCenter === 'scene-canvas' &&
+          s4Layout.hintDisplay !== 'none' &&
+          s4Layout.hintText.includes('Two fingers') &&
+          s4ToolsOpen.leftClass.includes('mobile-open') &&
+          s4ToolsOpen.display !== 'none' &&
+          s4GardenOpen.rightClass.includes('mobile-open') &&
+          !s4GardenOpen.leftClass.includes('mobile-open') &&
+          s4GardenOpen.rightDisplay !== 'none' &&
+          !s4Closed.rightClass.includes('mobile-open') &&
+          s4Closed.rightDisplay === 'none',
+        `dock ${s4Layout.dock}; panels ${s4Layout.left}/${s4Layout.right}; atCenter ${s4Layout.atCenter}; hint "${s4Layout.hintText.slice(0, 32)}…"; tools open ${s4ToolsOpen.display}; garden open ${s4GardenOpen.rightDisplay}; closed ${s4Closed.rightDisplay}; errors ${s4Errors.length}`,
+      );
+
+      const s4Cdp = await s4Ctx.newCDPSession(s4Page);
+      const camDist = (pos, target) => Math.hypot(pos[0] - target[0], pos[1] - target[1], pos[2] - target[2]);
+      // One-finger touch drag on sand: rakes; camera must not orbit.
+      const s4PreRake = await s4Page.evaluate(() => ({
+        checksum: window.__zen.sand.checksum(),
+        cam: window.__zen.camera.position.toArray(),
+        target: window.__zen.controls.target.toArray(),
+        canUndo: window.__zen.sand.canUndo,
+      }));
+      await s4Cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: s4Center.x, y: s4Center.y, id: 1 }] });
+      for (let i = 1; i <= 10; i++) {
+        await s4Cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: s4Center.x + i * 8, y: s4Center.y + i * 3, id: 1 }],
+        });
+        await s4Page.waitForTimeout(20);
+      }
+      await s4Cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await s4Page.waitForTimeout(260);
+      const s4PostRake = await s4Page.evaluate(() => ({
+        checksum: window.__zen.sand.checksum(),
+        cam: window.__zen.camera.position.toArray(),
+        target: window.__zen.controls.target.toArray(),
+        canUndo: window.__zen.sand.canUndo,
+      }));
+      check(
+        'S4 (b): one-finger touch drag on sand at 390x844 rakes (heightfield changes, undo available) without orbiting the camera',
+        s4Errors.length === 0 &&
+          s4PostRake.checksum !== s4PreRake.checksum &&
+          s4PostRake.canUndo === true &&
+          camDist(s4PostRake.cam, s4PostRake.target) === camDist(s4PreRake.cam, s4PreRake.target),
+        `checksum ${s4PreRake.checksum} -> ${s4PostRake.checksum}; undo ${s4PreRake.canUndo} -> ${s4PostRake.canUndo}; camera move Δ ${Math.abs(camDist(s4PostRake.cam, s4PostRake.target) - camDist(s4PreRake.cam, s4PreRake.target)).toFixed(5)} m; errors ${s4Errors.length}`,
+      );
+
+      // Two-finger pinch + twist over the sand: camera zooms/orbits, sand checksum unchanged.
+      const s4PrePinch = await s4Page.evaluate(() => ({
+        checksum: window.__zen.sand.checksum(),
+        cam: window.__zen.camera.position.toArray(),
+        target: window.__zen.controls.target.toArray(),
+      }));
+      await s4Cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [
+          { x: s4Center.x - 40, y: s4Center.y - 20, id: 1 },
+          { x: s4Center.x + 40, y: s4Center.y + 20, id: 2 },
+        ],
+      });
+      await s4Page.waitForTimeout(30);
+      for (let i = 1; i <= 8; i++) {
+        await s4Cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [
+            { x: s4Center.x - 40 - i * 4, y: s4Center.y - 20 - i * 2, id: 1 },
+            { x: s4Center.x + 40 + i * 4, y: s4Center.y + 20 + i * 2, id: 2 },
+          ],
+        });
+        await s4Page.waitForTimeout(25);
+      }
+      await s4Cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await s4Page.waitForTimeout(1300);
+      const s4PostPinch = await s4Page.evaluate(() => ({
+        checksum: window.__zen.sand.checksum(),
+        cam: window.__zen.camera.position.toArray(),
+        target: window.__zen.controls.target.toArray(),
+      }));
+      const distBefore = camDist(s4PrePinch.cam, s4PrePinch.target);
+      const distAfter = camDist(s4PostPinch.cam, s4PostPinch.target);
+      check(
+        'S4 (c): two-finger pinch/twist over the sand orbits & zooms the camera while leaving the sand unchanged (no accidental rake)',
+        s4Errors.length === 0 &&
+          s4PostPinch.checksum === s4PrePinch.checksum &&
+          Math.abs(distAfter - distBefore) > 0.15 &&
+          camDist(s4PostPinch.cam, s4PrePinch.cam) > 0.15,
+        `distance ${distBefore.toFixed(3)} -> ${distAfter.toFixed(3)} m; camera Δ ${camDist(s4PostPinch.cam, s4PrePinch.cam).toFixed(3)} m; sand ${s4PrePinch.checksum === s4PostPinch.checksum ? 'unchanged' : 'CHANGED'}; errors ${s4Errors.length}`,
+      );
+
+      // After the multi-touch cancel, a fresh one-finger rake must still work and undo must restore it.
+      const s4PreAgain = await s4Page.evaluate(() => window.__zen.sand.checksum());
+      await s4Cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: s4Center.x - 30, y: s4Center.y + 10, id: 1 }] });
+      for (let i = 1; i <= 8; i++) {
+        await s4Cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: s4Center.x - 30 + i * 6, y: s4Center.y + 10 + i * 2, id: 1 }],
+        });
+        await s4Page.waitForTimeout(20);
+      }
+      await s4Cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await s4Page.waitForTimeout(250);
+      const s4AfterAgain = await s4Page.evaluate(() => window.__zen.sand.checksum());
+      const s4Undone = await s4Page.evaluate(() => {
+        const ok = window.__zen.sand.undo();
+        return { ok, checksum: window.__zen.sand.checksum() };
+      });
+      check(
+        'S4 (d): after a two-finger gesture, one-finger raking still works and undo restores the sand',
+        s4Errors.length === 0 && s4AfterAgain !== s4PreAgain && s4Undone.ok === true && s4Undone.checksum === s4PreAgain,
+        `checksum ${s4PreAgain} -> ${s4AfterAgain} -> undo ${s4Undone.checksum} (ok ${s4Undone.ok}); errors ${s4Errors.length}`,
+      );
+      await s4Ctx.close();
     }
 
     // ── further phases get appended below as the app grows ──────────────
