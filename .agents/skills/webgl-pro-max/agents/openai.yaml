@@ -1,0 +1,7 @@
+name: webgl-pro-max
+version: "1.0.0"
+skill_path: "../SKILL.md"
+interface:
+  display_name: "WebGL Pro Max"
+  short_description: "Three.js r188, R3F v9/v10, WebGPU/TSL shaders, GSAP splines, Rapier physics, and Chromium WebGL checks."
+  default_prompt: "Build an interactive 3D web experience using Three.js r188, studio lighting, procedural shaders, and scroll splines, then verify with webgl_audit.py."
