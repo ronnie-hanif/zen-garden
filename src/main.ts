@@ -384,10 +384,16 @@ async function boot(): Promise<void> {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), groundMaterial);
   ground.name = 'ground';
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.002;
+  // O3.5: with the wooden sandbox frame gone, the perimeter ground + world pass are
+  // lifted 0.084 m so the flagstone apron top lands at y = 0.088 m, flush with the
+  // sand surface (y = 0.09 m) — the sand field now meets the stone directly with no
+  // edge, rim or step. All world-pass relative heights are unchanged; sand bounds,
+  // heightfield and mechanics are untouched.
+  ground.position.y = 0.082; // soil plane top (was -0.002, +0.084)
   ground.receiveShadow = true;
   scene.add(ground);
   worldPassEnv = createWorldPassEnvironment({ paving: worldPaving, soil: worldSoilColor, wood: worldWood, foliage: worldFoliage, foliageNormal: worldFoliageNormal });
+  worldPassEnv.group.position.y = 0.084; // apron top 0.004 + 0.084 = 0.088 m, 2 mm below sand
   scene.add(worldPassEnv.group);
   worldPassEnv.update(currentLighting);
   updateGroundTexture();

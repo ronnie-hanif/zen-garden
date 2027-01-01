@@ -591,50 +591,51 @@ function blobGeometry(rx: number, ry: number, rz: number, seed: number): THREE.B
 // ---------------------------------------------------------------------------
 
 /**
- * Four flagstone apron strips, each 1.15 m wide, laid around the tray perimeter
- * out to the apron edge (±2.75 x ±2.25). Top surface at APRON_TOP_Y = 0.004 m.
- * Real-world sizes stated in metres below.
+ * Four flagstone apron strips running from just under the sand bed edge
+ * (x = ±1.47 m, z = ±0.97 m — a 3 cm tuck under the sand so no seam crack can
+ * open) out to the apron edge (±2.75 x ±2.25). O3.5: after the wooden frame was
+ * removed, the exposed 0.1–0.6 m soil gap read as a dark rim; widening the apron
+ * closes it, and the world pass is raised in main.ts so the apron top (0.088 m)
+ * is flush with the sand surface (0.09 m) — no frame, no lip, no step.
+ * Each strip is 1.28 m wide x 0.05 m thick, top surface at APRON_TOP_Y = 0.004 m
+ * (relative to the world-pass root). Real-world sizes stated in metres below.
  */
 function buildApronStrips(pavingMat: THREE.MeshStandardMaterial): THREE.Group {
   const group = new THREE.Group();
   group.name = 'apron-strips';
 
-  // Four strips forming the apron ring around the tray. Each strip is a slab
-  // 1.15 m wide (the ring width) x the side length, 0.05 m thick, top at 0.004 m.
   const backW = APRON_EDGE_X * 2; // 5.5 m
-  const backD = 1.15; // 1.15 m ring width
+  const ringW = 1.28; // 1.28 m ring width (apron edge 2.75 - inner tuck 1.47)
 
-  // Four individual strips, each placed along one side of the apron ring.
-  // Strip 1 (back): x -2.75 .. 2.75, z -2.25 .. -1.6. 5.5 m wide x 1.15 m deep, 0.05 m thick.
-  const back = slabGeometry(backW, backD, 0.05); // 5.5 x 1.15 m, 0.05 m thick
+  // Strip 1 (back): x -2.75 .. 2.75, z -2.25 .. -0.97. 5.5 m wide x 1.28 m deep, 0.05 m thick.
+  const back = slabGeometry(backW, ringW, 0.05); // 5.5 x 1.28 m, 0.05 m thick
   const backMesh = new THREE.Mesh(back, pavingMat);
-  backMesh.position.set(0, APRON_TOP_Y - 0.025, -2.25 + backD / 2); // centre z at back edge
+  backMesh.position.set(0, APRON_TOP_Y - 0.025, -APRON_EDGE_Z + ringW / 2); // centre z = -1.61
   backMesh.name = 'apron-back';
   backMesh.receiveShadow = true;
   group.add(backMesh);
 
-  // Strip 2 (front): x -2.75 .. 2.75, z 1.6 .. 2.25. 5.5 m wide x 1.15 m deep, 0.05 m thick.
-  const front = slabGeometry(backW, backD, 0.05); // 5.5 x 1.15 m, 0.05 m thick
+  // Strip 2 (front): x -2.75 .. 2.75, z 0.97 .. 2.25. 5.5 m wide x 1.28 m deep, 0.05 m thick.
+  const front = slabGeometry(backW, ringW, 0.05); // 5.5 x 1.28 m, 0.05 m thick
   const frontMesh = new THREE.Mesh(front, pavingMat);
-  frontMesh.position.set(0, APRON_TOP_Y - 0.025, 1.6 + backD / 2); // centre z at front edge
+  frontMesh.position.set(0, APRON_TOP_Y - 0.025, APRON_EDGE_Z - ringW / 2); // centre z = 1.61
   frontMesh.name = 'apron-front';
   frontMesh.receiveShadow = true;
   group.add(frontMesh);
 
-  // Strip 3 (left): x -2.75 .. -1.6, z -2.25 .. 2.25. 1.15 m wide x 4.5 m deep, 0.05 m thick.
-  const leftW = 1.15; // 1.15 m ring width
+  // Strip 3 (left): x -2.75 .. -1.47, z -2.25 .. 2.25. 1.28 m wide x 4.5 m deep, 0.05 m thick.
   const leftD = APRON_EDGE_Z * 2; // 4.5 m
-  const left = slabGeometry(leftW, leftD, 0.05); // 1.15 x 4.5 m, 0.05 m thick
+  const left = slabGeometry(ringW, leftD, 0.05); // 1.28 x 4.5 m, 0.05 m thick
   const leftMesh = new THREE.Mesh(left, pavingMat);
-  leftMesh.position.set(-2.75 + leftW / 2, APRON_TOP_Y - 0.025, 0); // centre x at left edge
+  leftMesh.position.set(-APRON_EDGE_X + ringW / 2, APRON_TOP_Y - 0.025, 0); // centre x = -2.11
   leftMesh.name = 'apron-left';
   leftMesh.receiveShadow = true;
   group.add(leftMesh);
 
-  // Strip 4 (right): x 1.6 .. 2.75, z -2.25 .. 2.25. 1.15 m wide x 4.5 m deep, 0.05 m thick.
-  const right = slabGeometry(leftW, leftD, 0.05); // 1.15 x 4.5 m, 0.05 m thick
+  // Strip 4 (right): x 1.47 .. 2.75, z -2.25 .. 2.25. 1.28 m wide x 4.5 m deep, 0.05 m thick.
+  const right = slabGeometry(ringW, leftD, 0.05); // 1.28 x 4.5 m, 0.05 m thick
   const rightMesh = new THREE.Mesh(right, pavingMat);
-  rightMesh.position.set(1.6 + leftW / 2, APRON_TOP_Y - 0.025, 0); // centre x at right edge
+  rightMesh.position.set(APRON_EDGE_X - ringW / 2, APRON_TOP_Y - 0.025, 0); // centre x = 2.11
   rightMesh.name = 'apron-right';
   rightMesh.receiveShadow = true;
   group.add(rightMesh);
