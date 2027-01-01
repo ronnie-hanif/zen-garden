@@ -217,3 +217,20 @@ No third-party runtime dependencies beyond `three`. Dev tooling: Vite, TypeScrip
 ## Credits
 
 Three.js r188 (WebGPURenderer + WebGLRenderer, OrbitControls, RoundedBoxGeometry, BufferGeometryUtils), Vite 8, TypeScript 7, Playwright (testing only). Designed and built with a calm-object ethos: no scores, no timers, no fail state.
+
+## Built as a local-LLM experiment
+
+Zen Garden was built to test a question: how much real software work can a local LLM do on consumer hardware, if it's managed properly?
+
+Setup: a cloud model acted as orchestrator / main agent. **Strata, a locally served Qwen 35B (compact, 128K context) running on an RTX 3060 12GB and 16GB system RAM**, was used delegated-only — as coder and reviewer subagents, never as the main agent, and never during generation of its own task.
+
+Rules of the experiment:
+- Every Strata task was a bounded packet with explicit scope and files
+- - No result was accepted on the model's say-so: builds, a 124-check selftest, and blind A/B visual scoring against a fixed reference frame gated each loop
+  - - Realism work ran in capped loops with a stop rule, not open-ended iteration
+ 
+  Findings:
+   
+    - - Scoped, well-specified coding tasks: genuinely useful output that shipped
+      - - Self-assessment is unreliable — independent/blind scoring scored the same work ~1.5 points lower than self-scores, so the gates mattered more than the model
+        - - The bottleneck was system RAM (15/16GB used), not VRAM or raw token speed (~81 tok/s)
