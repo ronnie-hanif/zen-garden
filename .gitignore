@@ -7,3 +7,9 @@ test-results/
 .DS_Store
 Thumbs.db
 opencode.json
+.env
+.env.*
+.vercel/
+AGENTS.md
+LOOP.md
+.opencode/
