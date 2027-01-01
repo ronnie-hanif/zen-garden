@@ -1,5 +1,12 @@
 # Zen Garden — Build Loop Log
 
+## STATE (updated at every loop boundary — re-read first after compaction)
+- **Phase:** V1.1 Overhaul O1–O5 (player-ordered). O1 DONE (`0c9efc7`, pushed). O2 DONE (`c809aec`, pushed). Now starting O3.
+- **Loops done:** O1, O2. **Next loop:** O3 flora realism (Tier L — rendering/world geometry; Strata pair; Leaf001 restored).
+- **Open decisions:** O1 device confirm needs player's real iPhone (Issue #1 closes as "fixed pending device confirm"); O2 conifer doc comment (3.5–5.5 m vs actual 4.4 m) fixed inside O3; O3/O4/O5 blind pairs decide keep/revert.
+- **Latest gate:** `npm run build` PASS; `npm run selftest` **130/130 PASS** (idle FPS 95.5, raking 95.8 at 1440x900 forced WebGL). O2 8-angle occlusion selftest 0 blocked rays; shots `screenshots/O2-after-az*`.
+- **Policy:** Player-ordered policy update effective at the O3 boundary (tiered delegation S/M/L, timeboxes 15/30 min, tiered gates, escalation triggers to `@kimi-lead`, STATE block, push after every loop commit) — amended in `AGENTS.md`, logged in the O3 opening entry below.
+
 A running record of phases, decisions, gate results, realism scores and measurements.
 Newest entries at the bottom of each section.
 
@@ -1871,3 +1878,10 @@ Protocol (as prompted): unattended, never ask questions; judgment calls logged a
 - **Gates:** `npm run build` PASS (JS 745.74 kB); `npm run selftest` **130/130 PASS** (added O2 (a) clamp limits, (b) pan clamp, (c) 8 azimuths at max zoom-out respect clamp, (d) 8 azimuths at max zoom-out: 0 blocked rays over 9 tray samples across 68-82 visible world meshes each; FPS idle 95.5 / raking 95.8).
 - **Evidence harness `scripts/contain-shots.mjs` (1440x900 prod, forced WebGL):** 8 compass angles az0..315 at d=5.8, polar=1.43, target (0,0.08,0.02); actual distance 5.8 / polar 1.43 at all 8; hidden lists logged (walls at az45-225; flora az135-225; hero az135; branch az90/135; edge flora az315); zero console errors. Shots `screenshots/O2-after-az{000,045,090,135,180,225,270,315}.png`; visually inspected az090 and az315: full tray unobstructed, branch framing retained where allowed.
 - **O2 NOTE:** final visual polish of the overhanging branch trunk/edge flora (currently low-poly and the trunk stands close to the tray's right edge) is a background-art observation handed to O3 world-flora work, not an O2 blocker.
+
+### O3 - OPENING: PLAYER-ORDERED POLICY UPDATE (effective at O3 boundary) + flora realism
+- **POLICY UPDATE CONFIRMED (player order via Alfred, effective from the O3 boundary):** `AGENTS.md` amended in commit "O3: policy update ..." with: (1) tiered delegation S/M/L replacing mandatory pair per loop; (2) subagent timeboxes (review 15 min, code 30 min wall-clock, log TIMEBOX on expiry); (3) tiered gates (quick gate build+selftest every loop; full gate build+selftest+FPS+screenshots once per phase and at final; FPS spot-check inside a loop only when touching rendering/materials/world geometry); (4) escalation triggers to `@kimi-lead` for a plan (same approach fails twice / blind pair rejects twice / uncovered architecture choice), trigger logged; (5) STATE block at top of `LOOP.md`, updated every loop boundary; (6) push after every loop commit. STATE block added at top of this file.
+- **ASSET RESTORED (CC0, with CREDITS row in the same commit):** `public/textures/world/leaf001_color.jpg` + `leaf001_normal.jpg` recovered from `git show 04e1b4a` (ambientCG Leaf001, CC0 1.0, 1K, ~1.8 MB); CREDITS.md row re-added and total updated to ~21.3 MB / 75 MB budget.
+- **O3 TARGET (logged before code):** rebuild background flora (hedges + conifers) with noise-displaced/layered irregular silhouettes and the real CC0 Leaf001 albedo + normal texture; hero tree stays; conifer doc comment corrected to real 3.5–4.4 m height; blind `@vision-reviewer` pair on Noon Low Angle must prefer after on Overall mood or revert.
+- **O3 TIER: L** (touches world geometry + materials/rendering + `src/main.ts` texture wiring; ~150 lines across 2 files; FPS spot-check required).
+- **Delegations planned (same parallel block):** @strata-coder writer (`src/worldPass.ts`, `src/main.ts` only, reference `git show 04e1b4a -- src/worldPass.ts src/main.ts` as baseline to adapt, not blind copy); @strata-reviewer read-only (contract/regression audit of the O3 scope: texture memory, vertex/draw-call budget, containment visibility names intact, `world.update`/`worldPassEnv.update` tint behaviour, FPS risk). Timebox: coder 30 min, reviewer 15 min.
