@@ -1720,3 +1720,44 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
   4. #4 Low Angle background silhouettes read as smooth domes (LOOK PASS gap 5 / L7 / P2 low shots)
   5. #5 sand grain fine-detail-poor at close range (P1 blind Sand grain 2.0/2.0, commit 11e0d39)
 - **STOP after C4 (MVP closed; further work waits for new player order — World Pass W1-W6 follows as new player order).**
+
+---
+
+## WORLD PASS W0-W6 (player order Jan 1 2027; close concept-vs-app gap; tray+sand mechanics unchanged)
+
+**Scope rule:** this pass supersedes tray-only world canon in AGENTS.md (amended same commit): player has authorised surrounding environment (enclosure, textured ground, background flora). No UI redesign, no mechanics changes, no extra loops; STOP after final scoring. Protocol: target logged before code; blind before/after pairs for every material change (@vision-reviewer only scorer); Strata pair for code work; gates only while subagents idle; assets under ASSET POLICY (CC0-first, CREDITS.md logged same-commit, <=2K textures, GLB models, <=75 MB total — currently ~12.6 MB used, ~62 MB headroom); FPS floor 55 with per-loop budget: if a loop costs >10 FPS at 1440x900 simplify it, never ship breach; build + selftest count may rise never fall (baseline 124).
+
+### W0 - BASELINE (before any World Pass code)
+- Capture production build current HEAD (`91f0419`, same app code as P2 `a5d9e80`) noon shot set `screenshots/look-W0-noon-*` via scripts/look-shots.mjs.
+- @vision-reviewer scores W0 Noon Top-Down + Low Angle + rock close-up against correct Frame 1 `docs/concepts/Gemini_Generated_Image_c3d5342a996dab1e__1.jpg` (rake close-up; note earlier P1/P2 prompts accidentally pointed at base courtyard frame; W0 uses correct __1). Log table verbatim as W0 baseline.
+
+### W1 - PERIMETER GROUND (target before code)
+- Replace flat gradient ground plane around tray with textured ground: CC0 slate flagstone border apron around tray, dark soil beyond, scattered instanced moss tufts + fern cards at tray outer edge, short stepping-stone path leading to tray. Goal: real parallax/texture at Low Angle instead of colour wash. Assets CC0 ambientCG/Poly Haven textures logged in CREDITS.md same commit; <=2K. Blind before/after Low Angle pair.
+
+### W2 - ENCLOSURE (target before code)
+- Low garden wall segments (textured CC0 stone/tile) along two far sides + wooden engawa-style deck strip along one near side; height capped so Top-Down reads tray-first (tray remains hero, framing not courtyard rebuild). Enclosure sits outside tray bounds; tray/sand mechanics untouched.
+
+### W3 - BACKGROUND FLORA (target before code)
+- Replace smooth silhouette domes with textured mid-poly forms: hedges, conifers, ONE hero Japanese maple or cherry tree (CC0 GLB under policy if suitable, else procedural — log choice). Hero tree must cast real dappled shadow onto sand.
+
+### W4 - SAND MICRO-DETAIL (target before code)
+- Sand grain weakest line (blind 2.0): add high-frequency sparkle — tiled micro noise in roughness/specular response so grains catch light at grazing angles + subtle ridge highlight. Heightfield/brush mechanics FROZEN (src/sand.ts untouched, shading layer only). Blind pair on sand close-up.
+
+### W5 - CONTACT GROUNDING (target before code)
+- Dark soil/moss skirt decals blended under every placed object class (rocks, lantern, basin, fence, bridge) so objects sit IN the garden; rake ripples blend smoothly up to skirt edges — no hard sand-to-object seam. Verify by placing each object type on raked grooves in harness and screenshotting junctions.
+
+### W6 - ATMOSPHERE (target before code)
+- Gentle post-processing: soft bloom (sky highlights + Moonlit lantern glow) + very light tilt-shift DoF on far frame edge; both behind quality constants. If pair costs >10 FPS at 1440x900: ship bloom only, log DoF dropped with numbers.
+
+### FINAL
+- @vision-reviewer re-scores W0 shot set vs Frame 1; final report = W0 vs final tables side by side, per-loop FPS, CREDITS.md additions, commit log. STOP after final scoring.
+
+#### W0 - BASELINE LOGGED (@vision-reviewer, production noon 1440x900 clean, correct Frame 1 `__1.jpg`)
+- **Shots:** `screenshots/look-W0-noon-{top,low,closeup-rock,closeup-sand,closeup-moss}-clean.png` (look FPS top 100 / low 100.1; hero 6/11; zero errors). Build HEAD `f...` = prior P2 app code + docs; no World Pass code yet.
+- **Top-Down six-line scores:** Sand grain **2.0**; Groove depth **2.5**; Stone PBR **2.0**; Shadow softness **2.0**; Overall mood **2.0**; Ethereal mood **2.0**; **plain average 2.083** (12.5/6). Key located observations: unraked sand matte khaki `#B49F7A` no glint; grooves muddy umber `#675031` dim crests `#BFAD8C`; small stone blatantly faceted, large boulder lumpy/waxy, moss flat dark `#2C3A11` cutouts; bonsai shadow near-black `#292115`/`#070E04`, moss no contact shadow; tray floats on featureless brown plane `#7D705B` ~60% of frame; no haze/bloom/pink.
+- **Low Angle six-line scores:** Sand grain **2.0**; Groove depth **3.0**; Stone PBR **2.0**; Shadow softness **2.5**; Overall mood **2.0**; Ethereal mood **2.5**; **plain average 2.333** (14/6). Key observations: genuine 3D grooves but doughy dim crests `#CEBE9E`; rock greenish-grey clay vertical smears, lantern roof harsh speckle `#1C1B1A`, flat peach window no halo, basin near-black `#191813`; dappled leaves soft but moss flat dark sticker no shadow; tray on empty brown floor `#837561`, background 6 smooth primitives (ellipsoid stacks, faceted lollipop sphere, gumdrop mounds) cream `#DBD5C2`, bright horizon strip `#E8DFC8`; haze/dust motes real but blobs readable.
+- **Rock close-up scores:** Sand grain **2.5**; Groove depth **3.5**; Stone PBR **2.0**; Moss **1.5**; Overall close-up **2.0**; **plain average 2.3** (11.5/5). Key: sand clumpy dough/popcorn clods + hard 1-2px salt-like glints no bloom; grooves real 3D rope-like; boulder waxy/smeared clay wet sheen on upper-right faces; moss flat dark olive mat with ~80-100 smooth dark-green hemisphere balls ("green peas/gravel"), razor-cutout border, no contact shadow; top strip bare brown ground + bright cream horizon + blurry white canopy blobs + diagonal frame board.
+- **BROKEN:** B1 stray leaf sprig inside tray; B2 amputated groove ring + muddy near-black blotch around bonsai; B3 hard pattern-stamp collision seam; B4 moss sticker over live raked grooves without contact shadow; B5 near-black shading/undersides in Noon (`#070E04`, `#191813`, `#212221`).
+- **TOP 3 FIXES (reviewer):** 1 World ground apron/enclosure/background flora (2.5-3.0 m textured apron, flagstones 0.35-0.6 m mossy joints, dark soil `#3e3528`, 6+ moss/fern clumps per side, 0.28 m stepping-stone path, 3-4 low wall segments 1.2-1.4 m with 0.18 m tile coping at 3.0-3.5 m, deck 1.0 m wide x 0.15 m high, 0.5 m soil/moss mound at right tree base, replace all 6 smooth blobs with alpha-leaf clusters 8-15 m, fog +35%, dim horizon strip ~12%, 1 cherry branch 50-80 blossoms `#e8b4c4` + 15-25 fallen petals); 2 Moss & stone PBR overhaul (delete hemisphere balls, fibrous tuft fuzz, lift moss `#5f7a45-#74905a`, feather 3-4 cm edge, AO ring, clear 3 cm groove margin, rock roughness >=0.85, cut smear folds 60%, cut lantern speckle 70%, lift near-black to >=`#4A4C4B`); 3 Sand cream palette/groove light balance/stamp seam blending (sand toward `#D9C9A3-#E4D6B8` +25-30% lum, troughs `#9A9284-#B8A67E` lum 120-130, ridges `#EFE3C2` lum ~220, contrast >=40 lum, cut close-up clod amplitude 50%, 0.5-1mm grain normal, 3-4px soft bloom halo <=25% opacity on sparkles, feather stamp borders 8-12 cm, clamp bonsai smudge >=`#7A6E5A`).
+- **World gaps:** 0 perimeter detail / 0 walls / 0 deck / 0 textured background flora / 0 pink blossoms or petals in W0 (only tortoise walnut frame on bare plane).
+- **SESSION NOTE:** W0 baseline is red across all views; World Pass loops W1-W6 target these gaps with strict FPS/asset budgets.
