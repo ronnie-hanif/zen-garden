@@ -2044,6 +2044,65 @@ async function main() {
         `dock ${s4Layout.dock}; panels ${s4Layout.left}/${s4Layout.right}; atCenter ${s4Layout.atCenter}; hint "${s4Layout.hintText.slice(0, 32)}…"; tools open ${s4ToolsOpen.display}; garden open ${s4GardenOpen.rightDisplay}; closed ${s4Closed.rightDisplay}; errors ${s4Errors.length}`,
       );
 
+      // O1: phone Garden/Object Library sheet must be ONE clean scrolling layer:
+      // no backdrop-filter on the scroller, near-opaque background, no transform animation,
+      // and no nested scroll container (iOS Safari ghosting fix).
+      await s4Page.tap('#mode-build');
+      await s4Page.waitForTimeout(180);
+      await s4Page.tap('#mobile-garden-btn');
+      await s4Page.waitForTimeout(220);
+      const o1Sheet = await s4Page.evaluate(() => {
+        const panel = document.getElementById('right-panel');
+        const cs = getComputedStyle(panel);
+        const lib = document.getElementById('object-library');
+        const nested = [];
+        panel.querySelectorAll('*').forEach((el) => {
+          const s = getComputedStyle(el);
+          if (/(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2) nested.push(el.id || el.className || el.tagName);
+        });
+        const bg = cs.backgroundColor.match(/rgba?\(([^)]+)\)/);
+        const parts = bg ? bg[1].split(',').map((v) => parseFloat(v)) : [];
+        const bgAlpha = parts.length === 4 ? parts[3] : 1;
+        panel.scrollTop = 99999;
+        const scrolled = panel.scrollTop;
+        return {
+          display: cs.display,
+          backdrop: cs.backdropFilter,
+          webkitBackdrop: cs.webkitBackdropFilter,
+          bgAlpha,
+          animation: cs.animationName,
+          overflowY: cs.overflowY,
+          scrollHeight: panel.scrollHeight,
+          clientHeight: panel.clientHeight,
+          scrolled: Math.round(scrolled),
+          nested: nested.filter((n) => n !== 'gallery-grid'),
+          libOverflow: getComputedStyle(lib).overflowY,
+          cards: lib.querySelectorAll('.lib-card').length,
+        };
+      });
+      check(
+        'O1 (a): phone Garden/Object Library sheet scrolls as ONE layer (no backdrop-filter on scroller, near-opaque bg, no transform animation, no nested scroll)',
+        s4Errors.length === 0 &&
+          o1Sheet.display === 'flex' &&
+          o1Sheet.backdrop === 'none' &&
+          (o1Sheet.webkitBackdrop === 'none' || o1Sheet.webkitBackdrop === undefined) &&
+          o1Sheet.bgAlpha >= 0.9 &&
+          o1Sheet.animation === 'none' &&
+          o1Sheet.overflowY === 'auto' &&
+          o1Sheet.libOverflow === 'visible' &&
+          o1Sheet.cards === 17 &&
+          o1Sheet.nested.length === 0,
+        `display ${o1Sheet.display}; backdrop ${o1Sheet.backdrop}/${o1Sheet.webkitBackdrop}; bgAlpha ${o1Sheet.bgAlpha}; animation ${o1Sheet.animation}; overflow ${o1Sheet.overflowY}; lib ${o1Sheet.libOverflow} (${o1Sheet.cards} cards); nested ${o1Sheet.nested.length}; errors ${s4Errors.length}`,
+      );
+      check(
+        'O1 (b): phone sheet scrolls its full Object Library list in one scroller',
+        o1Sheet.scrollHeight > o1Sheet.clientHeight && o1Sheet.scrolled > 100,
+        `scrollHeight ${o1Sheet.scrollHeight}px, clientHeight ${o1Sheet.clientHeight}px, scrolled ${o1Sheet.scrolled}px`,
+      );
+      await s4Page.tap('#mobile-garden-btn');
+      await s4Page.tap('#mode-rake');
+      await s4Page.waitForTimeout(180);
+
       const s4Cdp = await s4Ctx.newCDPSession(s4Page);
       const camDist = (pos, target) => Math.hypot(pos[0] - target[0], pos[1] - target[1], pos[2] - target[2]);
       // One-finger touch drag on sand: rakes; camera must not orbit.

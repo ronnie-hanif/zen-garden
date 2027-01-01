@@ -1585,7 +1585,13 @@ body.zen-idle .hint-bar {
 
   /* Open sheet: full-width, fixed, scrolls internally. The two-class
    selector (.mobile-open) is more specific than the base display:none,
-   so it wins without !important. */
+   so it wins without !important.
+   iOS Safari ghosting fix: a backdrop-filter layered on an overflowing
+   scroller with a low-alpha background and a transform entrance animation
+   makes Safari paint stale/duplicated list content while scrolling. Kill
+   the blur, use a near-opaque warm charcoal so nothing ghosts through,
+   disable the animation, and isolate the layer. The frosted-glass feel
+   stays via the existing border/highlight/radius/shadow tokens. */
   .left-panel.mobile-open,
   .right-panel.mobile-open {
     display: flex;
@@ -1598,6 +1604,13 @@ body.zen-idle .hint-bar {
     max-height: 60vh;
     overflow-y: auto;
     z-index: 25;
+    background: rgba(31, 29, 26, 0.96) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    animation: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    isolation: isolate;
   }
 
   /* Compact bottom dock replaces the desktop side panels. */
