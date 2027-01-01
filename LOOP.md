@@ -1359,3 +1359,50 @@ Final fixes: pushed silhouette rings outward + shrank hills; dropped branch 0.14
 - **Visual change:** Low Angle ground is lighter warm taupe with subtle mottle, horizon blends through warm cream haze without razor-white stripe, background trees are soft hazy billowing forms/bamboo clumps dissolved into fog (no hard triangle/egg/pagoda cutouts), continuous warm-brown tapered trunk/bough with no stacked-cylinder seams; branch close-up has tapered sealed limbs and dense pine needle cluster cards; Golden top shows 56 pink settled petals. `look-A4b-after-noon-closeup-rock.png` retains A4a stone/moss.
 - **FPS per fix:** A4a-after 94.4 top / 91.0 low -> A4b-after **94.3 top / 94.7 low** (Golden 94.6/94.5; cumulative >=90); selftest Idle 95.4 FPS / raking 94.9 FPS; build PASS (JS 731.75 kB); selftest **114/114** (lantern noon 0.44 -> moonlit 1.50; halo noon 0.23 -> golden 0.53 -> moonlit 0.60; fog far 46/45; branch mapping pass); zero errors.
 - **Verdict:** PASS (top fix 3). Commits A4a + A4b; total A4 fixes implemented = vision top 1 + top 3 only (top 2 blocked by sand/mechanics freeze).
+
+### A5 - TARGET (written before vision scoring)
+- **Loop:** A5 (FINAL SCORING — @vision-reviewer re-scores the same three shots: Noon Top-Down + Noon Low Angle + rock close-up vs Frame 1).
+- **Inputs (production build, after A4a/A4b):** `screenshots/look-A5-final-noon-top-clean.png`, `look-A5-final-noon-low-clean.png`, `look-A5-final-noon-closeup-rock.png` (plus closeup-moss/sand/branch context) vs `docs/concepts/Gemini_Generated_Image_c3d5342a996dab1e__1.jpg`. Captured from final build: 11/11 hero, zero errors, topFps 93.9 / lowFps 95.3; final gate selftest Idle 95.3 / raking 95.2, **114/114**.
+- **Rule:** @vision-reviewer is the ONLY visual scorer; log its A5 table VERBATIM next to L4 (2.79) and L8 (2.59) baselines. If unavailable log `VISION SCORING PENDING`; do not substitute. No extra loops after A5.
+
+#### Delegation D21 - @vision-reviewer A5 final scoring (sole visual scorer; read-only)
+- **Session:** `ses_d3167dd63ffeLaDumMNEac44Bl`, completed. Scored only production-built `screenshots/look-A5-final-noon-top-clean.png`, `look-A5-final-noon-low-clean.png`, `look-A5-final-noon-closeup-rock.png` (+ closeup-moss/sand/branch context) vs Frame 1. No edits/builds/git.
+- **Baseline comparison table (verbatim scoring context):**
+
+| Checkpoint | Scorer | Top-Down | Low Angle | Combined | Stone PBR Top / Low |
+| --- | --- | ---: | ---: | ---: | ---: |
+| L4 baseline | @strata-reviewer | 2.83 | 2.75 | **2.79** | 3.0 / 3.0 |
+| L8 baseline | @strata-reviewer | 2.67 | 2.50 | **2.59** | 3.0 / 3.0 |
+| A4 review before fixes | @vision-reviewer | 2.50 | 2.33 | **2.42** | 2 / 5 close-up |
+| **A5 final** | **@vision-reviewer** | **2.667** | **2.75** | **2.708** | **2.5 / 3.0** (close-up 2.5) |
+
+- **A5 table (verbatim from @vision-reviewer):**
+
+| Line | Noon Top-Down | Noon Low Angle |
+|---|---|---|
+| 1. Sand grain | **2** | **2** |
+| 2. Groove depth | **3** | **2.5** |
+| 3. Stone PBR | **2.5** | **3** |
+| 4. Shadow softness | **3** | **3.5** |
+| 5. Overall mood | **3** | **3** |
+| 6. Ethereal mood | **2.5** | **2.5** |
+
+**Averages (plain, unrounded-up):**
+- **Noon Top-Down:** 16.0 / 6 = **2.667** (~2.67)
+- **Noon Low Angle:** 16.5 / 6 = **2.75**
+- **Combined gate average:** 32.5 / 12 = **2.708** (~2.71)
+
+- **Rock close-up Stone PBR vs Frame 1: 2.5 / 5** (up modestly from A4's 2/5 on interior smoothness only; matte clay/soapstone with pore dots, low-poly silhouette edges, blurry moss tint + hard green bead lumps / floating top crest slab; sand matte no sparkle).
+- **Reviewer comparison (verbatim core):** Top-Down 2.667 vs L4 2.83 (lower by 0.16) and equal to L8 2.67; Low Angle 2.75 equal to L4 2.75 and higher than L8 2.50 (+0.25); Combined 2.708 vs L4 2.79 — slightly LOWER (−0.08) and vs L8 2.59 — HIGHER (+0.12). Stone PBR 2.5 Top / 3.0 Low vs 3.0/3.0 at both L4 and L8. Main reasons: smoother/rounder hero rock, soft non-black Low Angle shadows (3.5), milky horizon haze/restrained lantern glow; held back by matte sand/no glint (2/2), tint+bead moss, shallow Low Angle grooves (2.5), flat lantern roof/stepping stones pulling Top-Down Stone down, and background silhouettes still reading as smooth/faceted cream shapes. Far short of Look Pass targets (Stone >=4.5, gate >=4.5).
+- **Reviewer remaining defects:** floating overhanging moss slab on rock top crest; disconnected vertical branch stub / straight bare twigs in closeup-branch; weak contact shadow under stepping stones/bridge + four near-white bridge corner tabs (mechanics/object details; not fixed — no extra loops).
+- **Main verification:** read A5 report; captured images from final build match listed files; 11/11 hero, errors []; final gate build PASS (JS 731.75 kB), selftest **114/114**, Idle 95.3 FPS / raking 95.2 FPS, look harness final 93.9 top / 95.3 low (cumulative >=90). No extra loops or mechanics work. **A5 verdict: scored COMPLETE — A5 final 2.708/5, targets NOT met; reported honestly.**
+
+### ART CORRECTION PASS - FINAL REPORT
+
+- **Per-loop verdicts:** **A1 PASS** (rock low-freq form + calm stone), **A2 PASS** (smaller/denser/flatter/muted blended moss clumps), **A3 PASS** (procedural alpha blossom/pine cluster cards replacing solid circles), **A4 PASS process** — vision top fixes 1 (A4a) + 3 (A4b) implemented/committed; **top fix 2 BLOCKED by explicit sand-system/mechanics freeze (PARTY DECISION logged, not implemented)**, **A5 COMPLETE** — vision final **2.708/5** (targets Stone >=4.5 / gate >=4.5 NOT met; no extra loops invented).
+- **FPS per loop (look harness 1440x900 forced WebGL, cumulative >=90 target):** A1 94.5/91.9 -> **95.0/92.8**; A2 93.4/93.8 -> **93.9/93.5**; A3 94.8/91.9 -> **93.4/92.2** (Golden 93.4/93.5); A4a 95.0/92.8 -> **94.4/91.0**; A4b 94.4/91.0 -> **94.3/94.7** (Golden 94.6/94.5); A5 final capture **93.9/95.3**; final selftest **95.3 idle / 95.2 raking** (all >=90, floor 55).
+- **Final selftest:** **114/114**; build PASS; zero console errors.
+- **Vision-reviewer tables:** A4 top 2.50 / low 2.33 / combined 2.42 (rock close-up 2/5) with top-3 fixes logged; A5 top 2.667 / low 2.75 / combined 2.708 (rock close-up 2.5/5), verbatim tables above next to L4 2.79 and L8 2.59.
+- **Delegations:** Art half A1-A2 pair D16 (@strata-coder writer) + D17 (@strata-reviewer code-review only), 2 tasks same parallel block, verified yes. Art half A3-A5 pair D18 (@strata-coder writer) + D19 (@strata-reviewer code-review only), 2 tasks same parallel block, verified yes; visual scoring D20 + D21 by @vision-reviewer only (D20 A4, D21 A5), @strata-reviewer never graded images. All gates only while subagents idle; no LOCAL UNAVAILABLE; no Flash Free 429; no hard stops.
+- **Commit log (Art Correction Pass):** A1 `2727a7a`, A2 `1c6baca`, A3 `1daf7ba`, A4a `57ebe5a`, A4b `5d80a9a`, A5 = this commit (see git log).
+- **Parked mechanics list untouched:** Reset View/draft camera, narrow viewport HUD overflow, brush-feel/mechanics drilling — no mechanics work performed.
