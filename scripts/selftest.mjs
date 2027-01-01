@@ -1839,6 +1839,50 @@ async function main() {
         `name "${autoInfo.name}"; lighting ${autoInfo.lighting}; objects ${autoInfo.objects.join(', ')}; status "${autoInfo.status}"; errors ${autosaveErrors.length}`,
       );
       await autosaveContext.close();
+
+      // ── S2 panel overflow: right HUD panel must not clip text at 1280 / 1024 px ──
+      const auditRightPanel = () => {
+        const panel = document.getElementById('right-panel');
+        const pr = panel.getBoundingClientRect();
+        const issues = [];
+        panel.querySelectorAll('*').forEach((el) => {
+          const txt = (el.textContent || '').trim();
+          if (!txt || el.children.length > 0) return;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) return;
+          const cs = getComputedStyle(el);
+          if (el.scrollWidth > el.clientWidth + 1) issues.push(`${el.className || el.id || el.tagName}: scrollWidth ${el.scrollWidth}>${el.clientWidth}`);
+          if (cs.textOverflow === 'ellipsis') issues.push(`${el.className || el.id || el.tagName}: ellipsis`);
+          if (r.right > pr.right + 1 || r.left < pr.left - 1) issues.push(`${el.className || el.id || el.tagName}: outside panel`);
+        });
+        const overflowY = getComputedStyle(panel).overflowY;
+        if (overflowY !== 'auto' && overflowY !== 'scroll') issues.push(`panel overflow-y ${overflowY}`);
+        if (pr.right > window.innerWidth + 1) issues.push(`panel right ${Math.round(pr.right)} > viewport ${window.innerWidth}`);
+        return { issues: issues.slice(0, 4), panelW: Math.round(pr.width), overflowY };
+      };
+      for (const width of [1280, 1024]) {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('console', (msg) => {
+          if (msg.type() === 'error') errors.push(msg.text());
+        });
+        page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+        await page.goto(`${baseUrl}?renderer=webgl&selftest=1`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.body.dataset.ready === 'true' && window.__zen?.ready === true, null, { timeout: 20000 });
+        await page.waitForTimeout(200);
+        const rakeAudit = await page.evaluate(auditRightPanel);
+        await page.evaluate(() => window.__zen.setMode('build'));
+        await page.waitForTimeout(200);
+        const buildAudit = await page.evaluate(auditRightPanel);
+        const allIssues = [...rakeAudit.issues, ...buildAudit.issues];
+        check(
+          `S2: right HUD panel text never clips/ellipsizes/overflows at ${width} px (rake + build panels)`,
+          errors.length === 0 && allIssues.length === 0,
+          `panel ${rakeAudit.panelW}px, overflow-y ${rakeAudit.overflowY}; issues ${allIssues.length ? allIssues.join(' | ') : 'none'}; errors ${errors.length}`,
+        );
+        await ctx.close();
+      }
     }
 
     // ── further phases get appended below as the app grows ──────────────
