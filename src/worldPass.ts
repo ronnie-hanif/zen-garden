@@ -161,8 +161,8 @@ function prepTexture(
 }
 
 /** Soil material: dark earth albedo from the passed soil texture. */
-function soilMaterial(soilTex: THREE.Texture): THREE.MeshStandardMaterial {
-  const map = prepTexture(soilTex, [3, 3], 0);
+function soilMaterial(soilTex: THREE.Texture, repeat: [number, number]): THREE.MeshStandardMaterial {
+  const map = prepTexture(soilTex, repeat, 0); // per-slab tiling variation (b4a145a)
   return new THREE.MeshStandardMaterial({
     map,
     roughness: 0.95,
@@ -172,8 +172,8 @@ function soilMaterial(soilTex: THREE.Texture): THREE.MeshStandardMaterial {
 }
 
 /** Paving material: slate flagstone albedo from the passed paving texture. */
-function pavingMaterial(pavingTex: THREE.Texture): THREE.MeshStandardMaterial {
-  const map = prepTexture(pavingTex, [4, 4], 0);
+function pavingMaterial(pavingTex: THREE.Texture, repeat: [number, number]): THREE.MeshStandardMaterial {
+  const map = prepTexture(pavingTex, repeat, 0); // per-slab tiling variation (b4a145a)
   return new THREE.MeshStandardMaterial({
     map,
     roughness: 0.88,
@@ -183,8 +183,8 @@ function pavingMaterial(pavingTex: THREE.Texture): THREE.MeshStandardMaterial {
 }
 
 /** Wood material: engawa deck / wall-post albedo from the passed wood texture. */
-function woodMaterial(woodTex: THREE.Texture): THREE.MeshStandardMaterial {
-  const map = prepTexture(woodTex, [2, 1], 0);
+function woodMaterial(woodTex: THREE.Texture, repeat: [number, number]): THREE.MeshStandardMaterial {
+  const map = prepTexture(woodTex, repeat, 0); // per-slab tiling variation (b4a145a)
   return new THREE.MeshStandardMaterial({
     map,
     roughness: 0.9,
@@ -882,6 +882,42 @@ function buildEngawaDeck(woodMat: THREE.MeshStandardMaterial): THREE.Mesh {
   return m;
 }
 
+/**
+ * Deck-seam moss clusters (draft/strata-polish b4a145a): irregular moss cushions
+ * placed at the engawa deck's four corners, sitting on the deck surface
+ * (DECK_TOP_Y = 0.14 m, within the ≤0.16 m deck cap) so the corner seams read as
+ * moss growth rather than bare slab. Merged into one mesh → one draw call.
+ * Real-world sizes: cushion radius 0.06-0.11 m, height 0.5 x radius (3-5.5 cm).
+ */
+function buildDeckMossClusters(mossMat: THREE.MeshStandardMaterial): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'deck-moss-clusters';
+  const rnd = mulberry32(303); // deterministic deck-seam scatter seed
+  const geos: THREE.BufferGeometry[] = [];
+  const cornerXZ: [number, number][] = [
+    [DECK_X_MIN, DECK_Z_MIN],
+    [DECK_X_MIN, DECK_Z_MAX],
+    [DECK_X_MAX, DECK_Z_MIN],
+    [DECK_X_MAX, DECK_Z_MAX],
+  ];
+  for (let i = 0; i < cornerXZ.length; i++) {
+    const [cx, cz] = cornerXZ[i];
+    const radius = TUFT_MIN + rnd() * (TUFT_MAX - TUFT_MIN); // 0.06-0.11 m cushion radius
+    const g = tuftGeometry(radius);
+    // tuftGeometry is centred at y=0; lift so its base sits on the deck top.
+    g.translate(cx, DECK_TOP_Y + radius * 0.5, cz);
+    geos.push(g);
+  }
+  const merged = mergeGeometries(geos); // merge deck-seam cushions → one geometry, one draw call
+  for (const g of geos) g.dispose(); // merged owns its buffers now
+  const mesh = new THREE.Mesh(merged, mossMat);
+  mesh.name = 'deck-moss-clusters-mesh';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  return group;
+}
+
 // ---------------------------------------------------------------------------
 // W3 background flora: hedges, conifers, ONE hero Japanese maple/cherry.
 // Merged geometries → one draw call each; the hero tree is trunk + blossom
@@ -1136,9 +1172,9 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
 
   // Materials built from the passed texture set. Anisotropy 8 via prepTexture;
   // colorSpace is NOT set here (the main agent sets sRGB before passing).
-  const soilMat = soilMaterial(textures.soil);
-  const pavingMat = pavingMaterial(textures.paving);
-  const woodMat = woodMaterial(textures.wood);
+  // b4a145a absorbed: distinct texture repeat per ground builder breaks the shared grid.
+  const pavingMat = pavingMaterial(textures.paving, [4, 4]); // walls/coping base paving repeat
+  const woodMat = woodMaterial(textures.wood, [2, 1]); // base wood repeat
   const foliageMat = foliageMaterial('#5f7a45'); // moss/fern ground flora tint (colour-only)
   // O3 iter 3: hedge core canopy is a 512 tileable sage canvas built from a
   // luminance-cutout Leaf001 source (no black boxes); conifers use crossed
@@ -1152,9 +1188,15 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   const coniferMat = foliageCardMaterial('#e6efd6', makeConiferAtlas(), textures.foliageNormal);
 
   // W1: perimeter ground — soil base slab, flagstone apron strips, stepping stones.
+  // Item 2 (b4a145a): each builder gets its own material variant with a distinct
+  // texture repeat so slabs don't read as one shared grid. Perimeter coverage is
+  // the soil base slab; unused soilMat local / soilMatVariB from the draft dropped.
+  const soilMat = soilMaterial(textures.soil, [3, 3]); // soil base slab repeat (perimeter coverage)
+  const pavingMatVariA = pavingMaterial(textures.paving, [4, 4]); // apron strips repeat
+  const pavingMatVariB = pavingMaterial(textures.paving, [3, 5]); // stepping stones repeat (distinct)
   root.add(buildSoilBase(soilMat));
-  root.add(buildApronStrips(pavingMat));
-  root.add(buildSteppingStones(pavingMat));
+  root.add(buildApronStrips(pavingMatVariA));
+  root.add(buildSteppingStones(pavingMatVariB));
 
   // W2: enclosure — back/right wall slabs, wall coping, wall posts, engawa deck.
   // Heights capped so Top-Down stays tray-first (walls <= 1.2 m, deck <= 0.16 m).
@@ -1163,6 +1205,8 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   root.add(buildWallCoping(pavingMat));
   root.add(buildWallPosts(woodMat));
   root.add(buildEngawaDeck(woodMat));
+  // Item 2 (b4a145a): deck-seam moss cushions at the engawa deck corners (on deck top).
+  root.add(buildDeckMossClusters(foliageMat));
 
   // W3: edge flora — moss tufts + fern cards. Merged geometries -> one draw call each.
   root.add(buildMossTufts(foliageMat));
