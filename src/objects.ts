@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   createBambooTextures,
+  createContactShadowTexture,
   createMossAlphaTexture,
   createMossTextures,
   createSoftGlowTexture,
@@ -51,9 +52,7 @@ interface Materials {
   moss: THREE.MeshStandardMaterial;
   /** Dense 3D moss clumps creeping over rock tops (separate from flat moss patches). */
   rockMoss: THREE.MeshStandardMaterial;
-  /** Alpha-cutout sprig cards feathering the moss-island rims (O4, 512 RGBA atlas). */
-  mossFringe: THREE.MeshStandardMaterial;
-  /** Soft warm irregular contact halo under moss cushions (O4; lighter, broken rim). */
+  /** Soft warm-dark contact-shadow plane under moss cushions. */
   mossContact: THREE.MeshBasicMaterial;
   foliage: THREE.MeshStandardMaterial;
   needle: THREE.MeshStandardMaterial;
@@ -169,7 +168,7 @@ function getMaterials(): Materials {
       // torn, irregular fringe (muted sage/olive palette per the Ethereal direction).
       // Moss002 CC0 albedo is a bright green; the warm-cream tint desaturates it into the
       // darker ART SPEC moss family (#5f7a45-#74905a).
-      color: '#d9d2b6',
+      color: '#d6ceb4',
       vertexColors: true,
       alphaMap: mossAlpha,
       alphaTest: 0.38,
@@ -184,23 +183,8 @@ function getMaterials(): Materials {
       metalness: 0,
       color: '#c9c3aa',
     }),
-    // O4: feathery alpha-cutout sprig cards around the moss-island rim (procedural 512 RGBA
-    // atlas of sage blade clusters, no dark outline; Moss002 normal for relief).
-    mossFringe: new THREE.MeshStandardMaterial({
-      map: makeMossFringeAtlas(),
-      normalMap: mossNormal,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      roughness: 1.0,
-      metalness: 0,
-      color: '#e8e4cd',
-      alphaTest: 0.36,
-      transparent: false,
-      side: THREE.DoubleSide,
-    }),
-    // O4: soft warm irregular contact halo (max alpha 0.44, broken noisy rim) — replaces the
-    // old near-black radial stain so moss reads as grounded, not pasted on a dark disc.
     mossContact: new THREE.MeshBasicMaterial({
-      map: makeMossContactTexture(),
+      map: createContactShadowTexture(),
       transparent: true,
       depthWrite: false,
       opacity: 1.0,
@@ -432,11 +416,7 @@ export function measureGroupBounds(root: THREE.Object3D): GroupBounds {
     w: max[0] - min[0],
     h: max[1] - min[1],
     d: max[2] - min[2],
-    // `top` reports the apex height RELATIVE to the root group's own seat (position.y),
-    // so a group seated on the sand (SAND_BASE_Y) reports its moss cap as local height
-    // above the sand surface instead of an absolute world maxY. Groups at origin report
-    // the same local values (subtracting 0 is a no-op), so auditLibrary is unchanged.
-    top: max[1] - root.position.y,
+    top: max[1],
   };
 }
 
@@ -867,60 +847,29 @@ function createRock(shape: RockShape, size: keyof typeof ROCK_SIZES): THREE.Grou
 }
 
 // ───────────────────────────── Moss ─────────────────────────────
-// O4 moss island look: soft mounded irregular cushions (bell profile, strong lobes),
-// dense tapered micro-tufts instead of berry spheres, an alpha-cutout sprig fringe
-// feathering every rim, and a light irregular contact halo (no dark stain disc).
-// Hard caps kept: `moss-patch` / `moss-twin` measure exactly 0.400 m across and stay
-// <= 0.015 m tall (selftest); sage palette #5f7a45-#74905a.
-
-/** One mounded moss cushion: fitted geometry + a sampler for tufts / fringe placement. */
-interface MossCushion {
-  geo: THREE.BufferGeometry;
-  /** Fitted local point on the cushion surface at angle `theta`, radial fraction `u` (0..1). */
-  pointAt: (theta: number, u: number) => { x: number; y: number; z: number };
-}
 
 /**
- * Irregular mounded moss cushion. Outer boundary reaches exactly `radius` metres on
- * both axes after fitting; crown apex stays <= 0.0005 + thickness (<= 15 mm).
- * Bell-shaped dome profile (zero slope at the rim -> feathered edge) + multi-frequency
- * lumps + stronger outline lobes than the old flat pad.
+ * Flat irregular moss cushion. Outer boundary reaches exactly `radius` metres at
+ * its widest point; dome height stays below `thickness` (< 15 mm).
  */
-function buildMossCushion(seed: number, radius: number, thickness: number, phase = 0): MossCushion {
+function buildMossGeometry(seed: number, radius: number, thickness: number, phase = 0): THREE.BufferGeometry {
   const rng = mulberry32(seed * 131 + 7);
   const ph1 = phase + rng() * TAU;
   const ph2 = phase + rng() * TAU;
   const ph3 = phase + rng() * TAU;
   const segs = 96;
-  const rings = 16;
-  // Noise-eroded irregular outline (stronger lobing than the old flat pad).
+  const rings = 14;
+  // Noise-eroded irregular outline (avoids the regular scalloped flower silhouette).
   const boundary = (theta: number): number =>
     1 +
-    0.085 * Math.sin(2 * theta + ph1) +
-    0.06 * Math.sin(4 * theta + ph2) +
-    0.05 * Math.sin(7 * theta + ph3) +
-    0.04 * Math.sin(11 * theta + ph1 * 1.7) +
-    0.03 * Math.sin(16 * theta + ph2 * 0.6);
+    0.055 * Math.sin(2 * theta + ph1) +
+    0.04 * Math.sin(4 * theta + ph2) +
+    0.03 * Math.sin(7 * theta + ph3) +
+    0.025 * Math.sin(11 * theta + ph1 * 1.7) +
+    0.02 * Math.sin(16 * theta + ph2 * 0.6);
   let maxB = 0;
   for (let s = 0; s < 256; s++) maxB = Math.max(maxB, boundary((s / 256) * TAU));
   const R = (theta: number): number => (radius * boundary(theta)) / maxB;
-  // Raised-cosine bell: rounded crown, zero slope at the rim.
-  const dome = (u: number): number => {
-    const t = clamp(u, 0, 1);
-    return Math.pow(0.5 + 0.5 * Math.cos(Math.PI * t), 0.85);
-  };
-  // Lumpy cushion silhouette: 3 angular/radial lobes, clamped <= 1 so apex <= thickness.
-  const lumpAt = (theta: number, u: number): number =>
-    clamp(
-      0.86 +
-        0.08 * Math.sin(3 * theta + ph1 + u * 5.5) +
-        0.07 * Math.sin(7 * theta + ph2 - u * 7) +
-        0.05 * Math.sin(11 * theta + ph3 + u * 9) +
-        0.04 * Math.sin(16 * theta + ph1 * 0.7 + u * 12),
-      0.66,
-      1.0,
-    );
-  const heightAt = (theta: number, u: number): number => 0.0005 + thickness * dome(u) * lumpAt(theta, u);
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -931,20 +880,25 @@ function buildMossCushion(seed: number, radius: number, thickness: number, phase
     // Map the full cushion diameter onto the 0..1 alpha-mask / texture square so the torn
     // fringe lands on the geometry outline instead of clipping part of the patch away.
     uvs.push(clamp((x / radius + 1) * 0.5, 0, 1), clamp((z / radius + 1) * 0.5, 0, 1));
-    // Two-tone green: darker olive damp rim -> lighter sage raised crown, with slow drift.
+    // Two-tone green: darker olive around the damp fringe, lighter sage on the raised dome,
+    // with a slow angular drift so the cushions never read as a single flat colour.
     const theta = Math.atan2(z, x);
     const t = clamp(y / Math.max(thickness, 1e-5), 0, 1);
     const drift = 0.5 + 0.5 * Math.sin(theta * 3 + ph1) * Math.cos(theta * 2 + ph2);
-    const tone = clamp(0.22 + 0.6 * t + 0.2 * drift, 0, 1);
+    const tone = clamp(t * 0.82 + drift * 0.18, 0, 1);
     colors.push(
-      Math.min(0.985, lerpNum(0.76, 0.98, tone) + 0.012 * drift),
-      Math.min(0.985, lerpNum(0.79, 0.97, tone) + 0.012 * drift),
-      Math.min(0.9, lerpNum(0.69, 0.87, tone)),
+      lerpNum(0.72, 0.95, tone) + 0.02 * drift,
+      lerpNum(0.78, 0.97, tone) + 0.02 * drift,
+      lerpNum(0.68, 0.86, tone),
     );
     return positions.length / 3 - 1;
   };
 
-  const centre = addVertex(0, heightAt(0, 0), 0);
+  // Centre vertex + lumpy cushion silhouette: 3 angular/radial lobes give real clump
+  // volume while keeping the mesh height capped (<= 15 mm including tufts).
+  const lumpAt = (theta: number, u: number): number =>
+    clamp(0.82 + 0.07 * Math.sin(3 * theta + ph1 + u * 5.5) + 0.07 * Math.sin(7 * theta + ph2 - u * 7) + 0.05 * Math.sin(11 * theta + ph3 + u * 9) + 0.04 * Math.sin(16 * theta + ph1 * 0.7 + u * 12), 0.6, 1.05);
+  const centre = addVertex(0, 0.0005 + thickness * lumpAt(0, 0), 0);
   const ringStart: number[] = [];
   for (let j = 1; j <= rings; j++) {
     ringStart[j] = positions.length / 3;
@@ -952,7 +906,9 @@ function buildMossCushion(seed: number, radius: number, thickness: number, phase
     for (let s = 0; s < segs; s++) {
       const theta = (s / segs) * TAU;
       const r = R(theta) * u;
-      addVertex(Math.cos(theta) * r, heightAt(theta, u), Math.sin(theta) * r);
+      const dome = Math.pow(1 - u * u, 0.56);
+      const y = 0.0005 + thickness * dome * lumpAt(theta, u);
+      addVertex(Math.cos(theta) * r, y, Math.sin(theta) * r);
     }
   }
   // Centre fan (+Y winding: centre, next, current).
@@ -971,8 +927,8 @@ function buildMossCushion(seed: number, radius: number, thickness: number, phase
       indices.push(a, b, c, b, d, c);
     }
   }
-  // Fit the X and Z extents to [-radius, +radius] independently so the cushion measures
-  // exactly 2 x radius across both axes (0.40 m diameter at scale 1.0) while keeping its irregular outline.
+  // Fit the X and Z extents to [-radius, +radius] independently so the patch measures
+  // exactly 2×radius across both axes (0.40 m diameter at scale 1.0) while keeping its irregular outline.
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
@@ -983,13 +939,13 @@ function buildMossCushion(seed: number, radius: number, thickness: number, phase
     minZ = Math.min(minZ, positions[i + 2]);
     maxZ = Math.max(maxZ, positions[i + 2]);
   }
-  const cxFit = (minX + maxX) / 2;
-  const czFit = (minZ + maxZ) / 2;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
   const sx = (2 * radius) / (maxX - minX || 1);
   const sz = (2 * radius) / (maxZ - minZ || 1);
   for (let i = 0; i < positions.length; i += 3) {
-    positions[i] = (positions[i] - cxFit) * sx;
-    positions[i + 2] = (positions[i + 2] - czFit) * sz;
+    positions[i] = (positions[i] - cx) * sx;
+    positions[i + 2] = (positions[i + 2] - cz) * sz;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -1000,134 +956,7 @@ function buildMossCushion(seed: number, radius: number, thickness: number, phase
   geo.computeVertexNormals();
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
-
-  const pointAt = (theta: number, u: number): { x: number; y: number; z: number } => {
-    const rr = R(theta) * u;
-    const preX = Math.cos(theta) * rr;
-    const preZ = Math.sin(theta) * rr;
-    return {
-      x: (preX - cxFit) * sx,
-      y: heightAt(theta, u),
-      z: (preZ - czFit) * sz,
-    };
-  };
-  return { geo, pointAt };
-}
-
-/**
- * Soft irregular contact halo for moss cushions (O4): warm brown max alpha 0.44 with a
- * noise-broken ragged rim (never a clean circle, never a dark disc). 256x256 canvas.
- */
-function makeMossContactTexture(): THREE.CanvasTexture {
-  const S = 256; // 256 px canvas
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const img = ctx.createImageData(S, S);
-    let seed = 7331;
-    const rnd = (): number => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-    const NG = 16;
-    const grid = new Float32Array(NG * NG);
-    for (let k = 0; k < NG * NG; k++) grid[k] = rnd();
-    const noise = (u: number, v: number): number => {
-      const gx = (u * 0.5 + 0.5) * NG;
-      const gy = (v * 0.5 + 0.5) * NG;
-      const x0 = Math.floor(gx);
-      const y0 = Math.floor(gy);
-      const fx = gx - x0;
-      const fy = gy - y0;
-      const tx = fx * fx * (3 - 2 * fx);
-      const ty = fy * fy * (3 - 2 * fy);
-      const at = (ix: number, iy: number): number => grid[(((iy % NG) + NG) % NG) * NG + (((ix % NG) + NG) % NG)];
-      const a = at(x0, y0);
-      const b = at(x0 + 1, y0);
-      const c = at(x0, y0 + 1);
-      const d = at(x0 + 1, y0 + 1);
-      return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
-    };
-    for (let y = 0; y < S; y++) {
-      for (let x = 0; x < S; x++) {
-        const u = ((x + 0.5) / S) * 2 - 1;
-        const v = ((y + 0.5) / S) * 2 - 1;
-        const ang = Math.atan2(v, u);
-        const ragged = noise(u, v);
-        const wobble = 1 + 0.16 * Math.sin(ang * 3 + 0.8) + 0.1 * Math.sin(ang * 7 + 2.1) + 0.06 * Math.sin(ang * 12 + 0.3);
-        const r = Math.hypot(u, v) / (wobble * (0.78 + 0.36 * ragged));
-        const i = (y * S + x) * 4;
-        if (r >= 1) {
-          img.data[i + 3] = 0;
-          continue;
-        }
-        const n = rnd();
-        const tone = 64 + n * 18 + ragged * 12;
-        img.data[i] = tone + 8;
-        img.data[i + 1] = tone;
-        img.data[i + 2] = tone - 10;
-        img.data[i + 3] = Math.round(112 * (1 - smoothstep(0.05, 0.92, r)) * (0.5 + 0.5 * ragged));
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/**
- * 512x512 RGBA alpha atlas of 64 moss sprigs (8x8 cells of 64 px): each cell is a fan
- * of 6-10 narrow pointed sage blades rising from the cell base, transparent background,
- * no dark outline. Used by the alpha-cutout `moss-fringe` rim cards.
- */
-function makeMossFringeAtlas(): THREE.CanvasTexture {
-  const S = 512; // 512 px atlas
-  const C = 64; // 64 px cell
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('2D canvas context unavailable');
-  const tones = ['#4c6540', '#566f48', '#617b50', '#6c8659', '#789162', '#82996b', '#445b3a'];
-  for (let k = 0; k < 64; k++) {
-    const rng = mulberry32(9001 + k * 131);
-    const ox = (k % 8) * C;
-    const oy = Math.floor(k / 8) * C;
-    const blades = 6 + Math.floor(rng() * 5); // 6-10 blades per sprig
-    const baseX = ox + C * 0.5 + (rng() - 0.5) * 8;
-    const baseY = oy + C - 2;
-    for (let b = 0; b < blades; b++) {
-      const spread = (b / Math.max(1, blades - 1) - 0.5) * 1.9 + (rng() - 0.5) * 0.35; // radians from up
-      const len = 26 + rng() * 32; // 26-58 px blade length (~3.5-7.5 mm on a 9 mm card)
-      const wid = 4.5 + rng() * 4; // 4.5-8.5 px blade width
-      const tipX = baseX + Math.sin(spread) * len;
-      const tipY = baseY - Math.cos(spread) * len;
-      const midX = baseX + Math.sin(spread) * len * 0.45;
-      const midY = baseY - Math.cos(spread) * len * 0.45;
-      const nx = Math.cos(spread);
-      const ny = Math.sin(spread);
-      ctx.fillStyle = tones[Math.floor(rng() * tones.length)];
-      ctx.beginPath();
-      ctx.moveTo(baseX - nx * wid * 0.35, baseY - ny * wid * 0.35);
-      ctx.quadraticCurveTo(midX - nx * wid, midY - ny * wid, tipX, tipY);
-      ctx.quadraticCurveTo(midX + nx * wid, midY + ny * wid, baseX + nx * wid * 0.35, baseY + ny * wid * 0.35);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
+  return geo;
 }
 
 interface MossCushionSpec {
@@ -1135,30 +964,31 @@ interface MossCushionSpec {
   cz: number;
   radius: number;
   thickness: number;
+  count: number;
   seed: number;
-  phase: number;
-  /** Instanced micro-tuft count on this cushion. */
-  tufts: number;
-  /** Alpha-cutout sprig cards around this cushion's rim. */
-  fringe: number;
-}
-
-interface BuiltMossCushion {
-  spec: MossCushionSpec;
-  pointAt: MossCushion['pointAt'];
 }
 
 /**
- * Instanced micro-tufts forming the fuzzy moss pile: one InstancedMesh per island,
- * 5-sided tapered blades (5 tris each) 3.4-6 mm wide x 1.8-3.2 mm tall, base embedded
- * 0.8 mm into the cushion surface so tops stay <= 14.2 mm above ground (hard cap 15 mm).
- * Replaces the old berry spheres. `limit` (m) clamps every blade inside the patch span.
+ * Instanced 3D moss clumps forming the visible cushion: one InstancedMesh per patch,
+ * deformed SphereGeometry(1, 6, 4) = 35 verts / 48 tris per clump. Target totals:
+ * 520 clumps for moss-patch (432 main + 48 + 40 satellites) and 560 for moss-twin
+ * (140 per lobe); clumps are 4-9 mm wide (about half prior), 3-6 mm tall (flatter
+ * domes) and tops sit ~5-8 mm above sand (hard selftest cap <= 15 mm), blended dense.
  */
-function addMossTufts(group: THREE.Group, mats: Materials, cushions: BuiltMossCushion[], limit: number): void {
-  const total = cushions.reduce((n, c) => n + c.spec.tufts, 0);
-  // Tapered blade: open 5-sided cone, base radius 1 at y = 0, apex at y = 1.
-  const geo = new THREE.ConeGeometry(1, 1, 5, 1, true);
-  geo.translate(0, 0.5, 0);
+function addMossClumps(group: THREE.Group, mats: Materials, cushions: MossCushionSpec[]): void {
+  const total = cushions.reduce((n, c) => n + c.count, 0);
+  const geo = new THREE.SphereGeometry(1, 6, 4);
+  const gp = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < gp.count; i++) {
+    const x = gp.getX(i);
+    const y = gp.getY(i);
+    const z = gp.getZ(i);
+    const n = 1 + 0.1 * Math.sin(x * 3.9 + y * 3.1 + z * 2.6 + 1.7) + 0.05 * Math.sin(x * 7.7 - z * 6.3);
+    gp.setXYZ(i, x * n, y * n, z * n);
+  }
+  gp.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
   const inst = new THREE.InstancedMesh(geo, mats.rockMoss, total);
   inst.name = 'moss-clumps';
   inst.castShadow = true;
@@ -1166,29 +996,24 @@ function addMossTufts(group: THREE.Group, mats: Materials, cushions: BuiltMossCu
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
   let idx = 0;
-  for (const { spec, pointAt } of cushions) {
-    const rng = mulberry32(spec.seed * 7919 + 17);
-    for (let k = 0; k < spec.tufts; k++) {
-      const theta = rng() * TAU;
-      const u = Math.sqrt(rng()) * 0.95; // 0..0.95 of the cushion radius, denser on the mound
-      const p = pointAt(theta, u);
-      const w = 0.0017 + rng() * 0.0013; // base radius 1.7-3.0 mm -> 3.4-6.0 mm wide tuft
-      const px = clamp(spec.cx + p.x, -limit + w, limit - w);
-      const pz = clamp(spec.cz + p.z, -limit + w, limit - w);
-      // Base sits 0.8 mm below the cushion surface; total height capped so top <= 14.2 mm.
-      const baseY = p.y - 0.0008;
-      const h = Math.min(0.0018 + rng() * 0.0014, Math.max(0.0008, 0.0142 - baseY));
-      dummy.position.set(px, Math.max(0.0001, baseY), pz);
-      dummy.rotation.set((rng() - 0.5) * 0.5, rng() * TAU, (rng() - 0.5) * 0.5);
-      dummy.scale.set(w, h, w);
+  for (const c of cushions) {
+    const rng = mulberry32(c.seed);
+    for (let k = 0; k < c.count; k++) {
+      const a = rng() * TAU;
+      const rr = Math.sqrt(rng()) * c.radius * 0.72; // safely inside the ragged outline
+      const u = rr / c.radius;
+      const dome = Math.pow(Math.max(0, 1 - u * u), 0.56);
+      const baseY = 0.0005 + c.thickness * dome * 0.82;
+      const rT = 0.0022 + rng() * 0.0025; // 4.4-9.4 mm wide clump
+      const h = 0.0022 + rng() * 0.0024; // 4.4-9.2 mm full height, lumpy mat
+      // Center placed so bottom embeds in the pad and top lands ~8-13 mm above sand.
+      const cy = baseY * 0.65 + h * 0.55;
+      dummy.position.set(c.cx + Math.cos(a) * rr, cy, c.cz + Math.sin(a) * rr);
+      dummy.rotation.set((rng() - 0.5) * 0.4, rng() * TAU, (rng() - 0.5) * 0.4);
+      dummy.scale.set(rT * (0.82 + rng() * 0.36), h, rT * (0.82 + rng() * 0.36));
       dummy.updateMatrix();
       inst.setMatrixAt(idx, dummy.matrix);
-      if (rng() < 0.24) {
-        // Sunlit tip tuft.
-        tint.setRGB(0.87 + 0.08 * rng(), 0.91 + 0.06 * rng(), 0.76 + 0.08 * rng());
-      } else {
-        tint.setRGB(0.71 + 0.14 * rng(), 0.77 + 0.12 * rng(), 0.67 + 0.1 * rng());
-      }
+      tint.setRGB(0.76 + 0.12 * rng(), 0.8 + 0.1 * rng(), 0.72 + 0.1 * rng());
       inst.setColorAt(idx, tint);
       idx++;
     }
@@ -1198,83 +1023,13 @@ function addMossTufts(group: THREE.Group, mats: Materials, cushions: BuiltMossCu
   group.add(inst);
 }
 
-/**
- * Merged alpha-cutout sprig cards feathering the moss rims (one mesh, one draw call):
- * small upright sage-sprig quads (3.5-7.5 mm wide x 4.5-8.5 mm tall) leaning outward
- * along the cushion outline, UV-mapped into random cells of the 512 RGBA sprig atlas.
- * `limit` (m) keeps every card corner inside the island span and top <= 14.2 mm.
- */
-function addMossFringe(group: THREE.Group, mats: Materials, cushions: BuiltMossCushion[], limit: number): void {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  for (const { spec, pointAt } of cushions) {
-    const rng = mulberry32(spec.seed * 3571 + 29);
-    for (let k = 0; k < spec.fringe; k++) {
-      const theta = ((k + rng() * 0.85) / spec.fringe) * TAU;
-      const u = 0.9 + rng() * 0.14; // on/just past the cushion rim
-      const p = pointAt(theta, u);
-      const px = spec.cx + p.x;
-      const pz = spec.cz + p.z;
-      const baseY = clamp(p.y + 0.0004, 0.0006, 0.011);
-      const w = 0.0035 + rng() * 0.004; // 3.5-7.5 mm wide sprig card
-      const h = Math.min(0.0045 + rng() * 0.004, 0.0142 - baseY); // 4.5-8.5 mm tall, top <= 14.2 mm
-      // Outward lean + random yaw so the rim breaks into feathery irregular sprays.
-      const outAng = Math.atan2(pz - spec.cz, px - spec.cx) || 0;
-      const lean = Math.min(0.18 + rng() * 0.28, 0.28) * h;
-      const yaw = rng() * TAU;
-      const lx = Math.cos(yaw) * w * 0.5;
-      const lz = Math.sin(yaw) * w * 0.5;
-      const ox = Math.cos(outAng) * lean;
-      const oz = Math.sin(outAng) * lean;
-      // Clamp centre so card corners + lean stay inside the allowed limit.
-      const cx = clamp(px, -limit, limit);
-      const cz = clamp(pz, -limit, limit);
-      const v0 = positions.length / 3;
-      // Bottom-left, bottom-right, top-left, top-right.
-      positions.push(
-        cx - lx,
-        baseY,
-        cz - lz,
-        cx + lx,
-        baseY,
-        cz + lz,
-        cx - lx * 0.72 + ox,
-        baseY + h,
-        cz - lz * 0.72 + oz,
-        cx + lx * 0.72 + ox,
-        baseY + h,
-        cz + lz * 0.72 + oz,
-      );
-      const cell = Math.floor(rng() * 64) % 64;
-      const col = cell % 8;
-      const row = Math.floor(cell / 8);
-      const u0 = col / 8 + 0.008;
-      const u1 = (col + 1) / 8 - 0.008;
-      const vb = 1 - (row + 1) / 8 + 0.008;
-      const vt = 1 - row / 8 - 0.008;
-      uvs.push(u0, vb, u1, vb, u0, vt, u1, vt);
-      indices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const fringe = mesh(geo, mats.mossFringe, 'moss-fringe');
-  fringe.castShadow = true;
-  fringe.receiveShadow = true;
-  group.add(fringe);
-}
-
 function createMoss(variant: 'single' | 'twin'): THREE.Group {
   const mats = getMaterials();
   const group = new THREE.Group();
   group.name = variant === 'single' ? 'moss-patch' : 'moss-twin';
 
-  // Soft warm irregular contact halo plane (0.392 m, inside the 0.40 m spec span) grounds the cushion.
-  const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.392, 0.392), mats.mossContact);
+  // Soft warm contact shadow plane (0.396 m, inside the 0.40 m spec span) grounds the thin cushion.
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.396, 0.396), mats.mossContact);
   contact.name = 'moss-contact-shadow';
   contact.rotation.x = -Math.PI / 2;
   contact.position.y = 0.0004;
@@ -1283,72 +1038,41 @@ function createMoss(variant: 'single' | 'twin'): THREE.Group {
   contact.receiveShadow = false;
   group.add(contact);
 
-  // Mounded irregular islands: main cushion (peak >= 10 mm, <= 15 mm incl. tufts/fringe)
-  // plus two lower satellites / two partner lobes so the outline reads as clumped moss.
-  const specs: MossCushionSpec[] =
-    variant === 'single'
-      ? [
-          { cx: 0, cz: 0, radius: 0.2, thickness: 0.0112, seed: 11, phase: 0, tufts: 800, fringe: 78 },
-          { cx: -0.152, cz: 0.112, radius: 0.04, thickness: 0.0084, seed: 19.1, phase: 1.1, tufts: 70, fringe: 12 },
-          { cx: 0.144, cz: -0.12, radius: 0.034, thickness: 0.008, seed: 23.2, phase: 3.4, tufts: 60, fringe: 10 },
-        ]
-      : [
-          // Three connected irregular mounds spanning exactly 0.40 m (not a 4-lobe clover).
-          { cx: -0.072, cz: -0.072, radius: 0.128, thickness: 0.0108, seed: 31, phase: 0.4, tufts: 360, fringe: 40 },
-          { cx: 0.074, cz: 0.0, radius: 0.126, thickness: 0.011, seed: 37, phase: 2.1, tufts: 380, fringe: 38 },
-          { cx: 0.024, cz: 0.086, radius: 0.114, thickness: 0.0104, seed: 43, phase: 4.6, tufts: 320, fringe: 34 },
-        ];
-
-  const built: BuiltMossCushion[] = [];
-  specs.forEach((spec, i) => {
-    const cushion = buildMossCushion(spec.seed, spec.radius, spec.thickness, spec.phase);
-    const name = variant === 'single' ? (i === 0 ? 'moss-cushion' : 'moss-satellite') : 'moss-lobe';
-    const m = mesh(cushion.geo, mats.moss, name);
-    m.position.set(spec.cx, 0, spec.cz);
-    group.add(m);
-    built.push({ spec, pointAt: cushion.pointAt });
-  });
-  addMossTufts(group, mats, built, 0.196);
-  addMossFringe(group, mats, built, 0.186);
-  return finalizeGroup(group);
-}
-
-/**
- * Mounded moss island for rocks to sit IN (O4). Origin at the ground (y = 0 = sand
- * surface); outer radius = clamp(footprint x 1.38, 0.12, 0.44) m; peak <= 0.015 m;
- * three overlapping irregular cushions + micro-tufts + alpha-cutout sprig fringe;
- * no contact plane. The rock itself is parented separately by main.ts.
- */
-export function createRockMossIsland(footprint: number): THREE.Group {
-  const mats = getMaterials();
-  const group = new THREE.Group();
-  group.name = 'moss-island';
-  const outer = clamp(footprint * 1.38, 0.12, 0.44);
-  const specs: MossCushionSpec[] = [
-    { cx: 0, cz: 0, radius: outer, thickness: 0.012, seed: 61, phase: 0.3, tufts: 680, fringe: 52 },
-    { cx: outer * 0.6, cz: outer * 0.24, radius: outer * 0.36, thickness: 0.0092, seed: 67, phase: 1.8, tufts: 80, fringe: 12 },
-    { cx: -outer * 0.52, cz: outer * 0.46, radius: outer * 0.34, thickness: 0.0088, seed: 71, phase: 3.9, tufts: 70, fringe: 11 },
-  ];
-  // Keep satellites + main inside the outer radius on every axis.
-  for (const s of specs.slice(1)) {
-    const limit = outer - s.radius;
-    const d = Math.hypot(s.cx, s.cz);
-    if (d > limit && d > 1e-6) {
-      s.cx *= limit / d;
-      s.cz *= limit / d;
+  if (variant === 'single') {
+    const patch = mesh(buildMossGeometry(11, 0.2, 0.0068), mats.moss, 'moss-cushion');
+    group.add(patch);
+    // Two tiny satellite cushions enrich the irregular silhouette (still inside the 0.4 m span).
+    for (const [x, z, r] of [
+      [-0.15, 0.11, 0.036],
+      [0.14, -0.12, 0.03],
+    ] as const) {
+      const sat = mesh(buildMossGeometry(19 + r * 100, r, 0.0046, x * 5), mats.moss, 'moss-satellite');
+      sat.position.set(x, 0, z);
+      group.add(sat);
     }
+    addMossClumps(group, mats, [
+      { cx: 0, cz: 0, radius: 0.2, thickness: 0.0068, count: 432, seed: 111 },
+      { cx: -0.15, cz: 0.11, radius: 0.036, thickness: 0.0046, count: 48, seed: 112 },
+      { cx: 0.14, cz: -0.12, radius: 0.03, thickness: 0.0046, count: 40, seed: 113 },
+    ]);
+  } else {
+    // Four overlapping cushions forming an irregular clover that spans exactly 0.40 m in X and Z.
+    const lobes: [number, number, number, number, number][] = [
+      [-0.066, 0, 0.134, 0.0056, 0.4],
+      [0.066, 0, 0.134, 0.0062, 2.1],
+      [0, 0.072, 0.128, 0.0052, 4.6],
+      [0, -0.072, 0.128, 0.0056, 6.2],
+    ];
+    const cushionSpecs: MossCushionSpec[] = [];
+    for (const [x, z, r, thickness, phase] of lobes) {
+      const lobe = mesh(buildMossGeometry(23 + r * 100 + phase * 10, r, thickness, phase), mats.moss, 'moss-lobe');
+      lobe.position.set(x, 0, z);
+      group.add(lobe);
+      cushionSpecs.push({ cx: x, cz: z, radius: r, thickness, count: 140, seed: 210 + Math.round(phase * 23) });
+    }
+    addMossClumps(group, mats, cushionSpecs);
   }
-  const built: BuiltMossCushion[] = [];
-  specs.forEach((spec, i) => {
-    const cushion = buildMossCushion(spec.seed, spec.radius, spec.thickness, spec.phase);
-    const m = mesh(cushion.geo, mats.moss, i === 0 ? 'moss-island-cushion' : 'moss-island-lobe');
-    m.position.set(spec.cx, 0, spec.cz);
-    group.add(m);
-    built.push({ spec, pointAt: cushion.pointAt });
-  });
-  addMossTufts(group, mats, built, outer - 0.004);
-  addMossFringe(group, mats, built, outer - 0.014);
-  return group;
+  return finalizeGroup(group);
 }
 
 // ───────────────────────────── Stone lantern ─────────────────────────────
