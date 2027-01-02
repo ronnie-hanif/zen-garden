@@ -259,8 +259,8 @@ function prepTexture(
 }
 
 /** Soil material: dark earth albedo from the passed soil texture. */
-function soilMaterial(soilTex: THREE.Texture): THREE.MeshStandardMaterial {
-  const map = prepTexture(soilTex, [3, 3], 0);
+function soilMaterial(soilTex: THREE.Texture, repeat: [number, number]): THREE.MeshStandardMaterial {
+  const map = prepTexture(soilTex, repeat, 0); // per-slab tiling variation: distinct repeat per builder
   return new THREE.MeshStandardMaterial({
     map,
     roughness: 0.95,
@@ -270,8 +270,8 @@ function soilMaterial(soilTex: THREE.Texture): THREE.MeshStandardMaterial {
 }
 
 /** Paving material: slate flagstone albedo from the passed paving texture. */
-function pavingMaterial(pavingTex: THREE.Texture): THREE.MeshStandardMaterial {
-  const map = prepTexture(pavingTex, [4, 4], 0);
+function pavingMaterial(pavingTex: THREE.Texture, repeat: [number, number]): THREE.MeshStandardMaterial {
+  const map = prepTexture(pavingTex, repeat, 0); // per-slab tiling variation: distinct repeat per builder
   return new THREE.MeshStandardMaterial({
     map,
     roughness: 0.88,
@@ -281,8 +281,8 @@ function pavingMaterial(pavingTex: THREE.Texture): THREE.MeshStandardMaterial {
 }
 
 /** Wood material: engawa deck / wall-post albedo from the passed wood texture. */
-function woodMaterial(woodTex: THREE.Texture): THREE.MeshStandardMaterial {
-  const map = prepTexture(woodTex, [2, 1], 0);
+function woodMaterial(woodTex: THREE.Texture, repeat: [number, number]): THREE.MeshStandardMaterial {
+  const map = prepTexture(woodTex, repeat, 0); // per-slab tiling variation: distinct repeat per builder
   return new THREE.MeshStandardMaterial({
     map,
     roughness: 0.9,
@@ -982,6 +982,43 @@ function buildEngawaDeck(woodMat: THREE.MeshStandardMaterial): THREE.Mesh {
   return m;
 }
 
+/**
+ * Deck-seam moss clusters: irregular moss tufts placed at the engawa deck's
+ * corners and seam edges, sitting at the deck surface (DECK_TOP_Y = 0.14 m).
+ * These break the flatness of the deck slab's corners/edges where it meets the
+ * ground, reading as moss growing at the deck seams rather than a bare slab.
+ * Merged into one mesh → one draw call. Real-world sizes in metres below.
+ */
+function buildDeckMossClusters(mossMat: THREE.MeshStandardMaterial): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'deck-moss-clusters';
+  const rnd = mulberry32(303); // deterministic deck-seam scatter seed
+  const geos: THREE.BufferGeometry[] = [];
+  // Tufts at the four deck corners (x -3.6/1.4, z 2.35/3.35) and along the seam edges.
+  const cornerXZ: [number, number][] = [
+    [DECK_X_MIN, DECK_Z_MIN],
+    [DECK_X_MIN, DECK_Z_MAX],
+    [DECK_X_MAX, DECK_Z_MIN],
+    [DECK_X_MAX, DECK_Z_MAX],
+  ];
+  for (let i = 0; i < cornerXZ.length; i++) {
+    const [cx, cz] = cornerXZ[i];
+    const radius = TUFT_MIN + rnd() * (TUFT_MAX - TUFT_MIN); // 0.06-0.11 m cushion radius
+    const g = tuftGeometry(radius, 3000 + i * 41);
+    // tuftGeometry puts base at y=-0.006 (buried); translate to deck surface y=DECK_TOP_Y.
+    g.translate(cx, DECK_TOP_Y, cz);
+    geos.push(g);
+  }
+  const merged = mergeGeometries(geos); // merge deck-seam cushions → one geometry, one draw call
+  for (const g of geos) g.dispose(); // merged owns its buffers now
+  const mesh = new THREE.Mesh(merged, mossMat);
+  mesh.name = 'deck-moss-clusters-mesh';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  return group;
+}
+
 // ---------------------------------------------------------------------------
 // W3 background flora: hedges, conifers, ONE hero Japanese maple/cherry.
 // Merged geometries → one draw call each; the hero tree is trunk + blossom
@@ -1236,9 +1273,9 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
 
   // Materials built from the passed texture set. Anisotropy 8 via prepTexture;
   // colorSpace is NOT set here (the main agent sets sRGB before passing).
-  const soilMat = soilMaterial(textures.soil);
-  const pavingMat = pavingMaterial(textures.paving);
-  const woodMat = woodMaterial(textures.wood);
+  const soilMat = soilMaterial(textures.soil, [3, 3]); // base soil repeat (walls/coping use pavingMat)
+  const pavingMat = pavingMaterial(textures.paving, [4, 4]); // base paving repeat
+  const woodMat = woodMaterial(textures.wood, [2, 1]); // base wood repeat
   const foliageMat = foliageMaterial('#5f7a45'); // fern frond tint (colour-only)
   // O4: moss tufts get their own textured sage albedo + Leaf001 normal + vertex colours
   // (no more flat bright-green smooth domes), tinted per lighting preset in update().
@@ -1257,9 +1294,15 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   const coniferMat = foliageCardMaterial('#e6efd6', makeConiferAtlas(), textures.foliageNormal);
 
   // W1: perimeter ground — soil base slab, flagstone apron strips, stepping stones.
-  root.add(buildSoilBase(soilMat));
-  root.add(buildApronStrips(pavingMat));
-  root.add(buildSteppingStones(pavingMat));
+  // Item 2: break up the uniform floor grid. Each builder gets its own material
+  // variant with a distinct texture repeat so slabs don't read as one shared grid.
+  const soilMatVariA = soilMaterial(textures.soil, [3, 3]); // soil base slab repeat
+  const soilMatVariB = soilMaterial(textures.soil, [4, 3]); // distinct soil repeat (perimeter coverage slabs)
+  const pavingMatVariA = pavingMaterial(textures.paving, [4, 4]); // apron strips repeat
+  const pavingMatVariB = pavingMaterial(textures.paving, [3, 5]); // stepping stones repeat (distinct)
+  root.add(buildSoilBase(soilMatVariA));
+  root.add(buildApronStrips(pavingMatVariA));
+  root.add(buildSteppingStones(pavingMatVariB));
 
   // W2: enclosure — back/right wall slabs, wall coping, wall posts, engawa deck.
   // Heights capped so Top-Down stays tray-first (walls <= 1.2 m, deck <= 0.16 m).
@@ -1268,6 +1311,9 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   root.add(buildWallCoping(pavingMat));
   root.add(buildWallPosts(woodMat));
   root.add(buildEngawaDeck(woodMat));
+  // Item 2: deck-seam moss clusters at the engawa deck corners/edges. The clusters
+  // sit at DECK_TOP_Y, placed relative to the deck, so they are built after it exists.
+  root.add(buildDeckMossClusters(mossTuftMat));
 
   // W3: edge flora — moss tufts + fern cards. Merged geometries -> one draw call each.
   root.add(buildMossTufts(mossTuftMat));

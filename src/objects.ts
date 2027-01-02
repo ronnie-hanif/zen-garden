@@ -639,8 +639,10 @@ function buildRockGeometry(
     let r = lerpNum(tintWarm[0], tintCool[0], tintMix);
     let g = lerpNum(tintWarm[1], tintCool[1], tintMix);
     let b = lerpNum(tintWarm[2], tintCool[2], tintMix);
-    // Grounded ambient occlusion: darker underside/crevices, lifted sun-facing tops.
-    const ao = 0.58 + 0.42 * smoothstep(0, 0.55, hn) + 0.08 * smoothstep(0.2, 0.9, ny);
+    // Softened ground contact: underside reads as soft grounding (not a dark stain), modulated
+    // by the noise field so the darkening is irregular/feathered instead of a uniform stain-halo.
+    // Real-world: rock underside lifts to ~0.76-0.94 (was 0.58), sun-facing tops stay lifted.
+    const ao = 0.76 + 0.30 * smoothstep(0, 0.55, hn) * (0.85 + 0.15 * n2) + 0.06 * smoothstep(0.2, 0.9, ny);
     r *= ao;
     g *= ao;
     b *= ao;
