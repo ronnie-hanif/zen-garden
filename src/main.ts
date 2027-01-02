@@ -8,7 +8,9 @@ import { autosave, isValidGarden, normalizeGardenName, saves, uniqueGardenName, 
 import {
   OBJECT_CATEGORY_LABELS,
   OBJECT_LIBRARY,
+  createRockMossIsland,
   getObjectDef,
+  isRockType,
   measureGroupBounds,
   objectRadius,
   overlapAllowed,
@@ -79,6 +81,7 @@ interface ZenDebug {
   armObject: (type: string | null) => void;
   canPlaceAt: (type: string, x: number, z: number, scale?: number, ignoreId?: string | null) => boolean;
   auditLibrary: () => Array<{ id: string; label: string; w: number; h: number; d: number; top: number; minY: number; longest: number; footprint: number }>;
+  auditGrounding: (type: string) => Record<string, any> | null;
   getCurrentName: () => string;
   getLighting: () => LightingPreset;
   setLighting: (preset: LightingPreset) => void;
@@ -1214,10 +1217,9 @@ async function boot(): Promise<void> {
     refreshBuildHint();
   }
 
-  // ── W5 contact grounding: dark soil/moss skirt decals under placed objects ──
-  // One shared radial decal texture (soil core #342c22 -> mossy fringe #4a5a36 -> transparent edge,
-  // noisy broken rim so it blends into raked sand instead of a hard disc). The object's basin
-  // depression plus this soft skirt hides the sand-to-object seam for every object class.
+  // ── W5 contact grounding (O4): rocks sit IN a mounded moss island; other objects get a
+  //    soft, light, feathered soil-moss skirt decal (no dark stain-halo) that hides the
+  //    sand-to-object seam. The object's basin depression plus this grounding blends it in.
   let skirtMaterial: THREE.MeshStandardMaterial | null = null;
   const getSkirtMaterial = (): THREE.MeshStandardMaterial => {
     if (skirtMaterial) return skirtMaterial;
@@ -1232,30 +1234,59 @@ async function boot(): Promise<void> {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         return seed / 4294967296;
       };
+      // Precompute a 16x16 tileable value-noise grid so the rim edge is ragged/broken
+      // (irregular feathered blotches) instead of a geometric circle.
+      const NG = 16;
+      const noise = new Float32Array(NG * NG);
+      for (let k = 0; k < NG * NG; k++) noise[k] = rnd();
+      const sampleNoise = (u: number, v: number): number => {
+        const gx = (u * 0.5 + 0.5) * NG;
+        const gy = (v * 0.5 + 0.5) * NG;
+        const x0 = Math.floor(gx);
+        const y0 = Math.floor(gy);
+        const fx = gx - x0;
+        const fy = gy - y0;
+        const sx = fx * fx * (3 - 2 * fx);
+        const sy = fy * fy * (3 - 2 * fy);
+        const at = (ix: number, iy: number): number =>
+          noise[(((iy % NG) + NG) % NG) * NG + (((ix % NG) + NG) % NG)];
+        const a = at(x0, y0);
+        const b = at(x0 + 1, y0);
+        const c = at(x0, y0 + 1);
+        const d = at(x0 + 1, y0 + 1);
+        return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+      };
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
           const u = ((x + 0.5) / size) * 2 - 1;
           const v = ((y + 0.5) / size) * 2 - 1;
           const ang = Math.atan2(v, u);
-          const wobble = 1 + 0.11 * Math.sin(ang * 5 + 1.3) + 0.06 * Math.sin(ang * 11);
-          const r = Math.hypot(u, v) / wobble;
+          const ragged = sampleNoise(u, v);
+          // Irregular outline: low-frequency lobes + noise-broken fringe.
+          const wobble = 1 + 0.16 * Math.sin(ang * 3 + 1.1) + 0.1 * Math.sin(ang * 7 + 0.4) + 0.06 * Math.sin(ang * 13 + 2.0);
+          const r = Math.hypot(u, v) / (wobble * (0.82 + 0.34 * ragged));
           const i = (y * size + x) * 4;
           if (r >= 1) {
             img.data[i + 3] = 0;
             continue;
           }
           const n = rnd();
-          const core = 1 - smoothstep(0.18, 0.72, r);
-          const soilR = 54 + n * 14;
-          const soilG = 45 + n * 12;
-          const soilB = 35 + n * 10;
-          const mossR = 74 + n * 30;
-          const mossG = 90 + n * 36;
-          const mossB = 54 + n * 22;
+          const core = 1 - smoothstep(0.1, 0.55, r);
+          // Light warm earth -> muted moss edge (lighter and far more transparent than the
+          // old near-black halo), so the decal reads as a soft grounding shadow, not a stain.
+          const soilR = 84 + n * 16;
+          const soilG = 70 + n * 14;
+          const soilB = 54 + n * 12;
+          const mossR = 98 + n * 26;
+          const mossG = 114 + n * 28;
+          const mossB = 76 + n * 20;
           img.data[i] = mossR + (soilR - mossR) * core;
           img.data[i + 1] = mossG + (soilG - mossG) * core;
           img.data[i + 2] = mossB + (soilB - mossB) * core;
-          img.data[i + 3] = Math.round(235 * (1 - smoothstep(0.55, 1, r)) * (0.85 + n * 0.15));
+          // Feathered broken rim: alpha falls off earlier (0.35..0.92) and is modulated by the
+          // noise field so blotchy gaps break the silhouette into irregular lobes.
+          const fall = 1 - smoothstep(0.3, 0.94, r);
+          img.data[i + 3] = Math.round(150 * fall * (0.55 + 0.45 * ragged));
         }
       }
       ctx.putImageData(img, 0, 0);
@@ -1277,10 +1308,20 @@ async function boot(): Promise<void> {
   };
   const addGroundSkirt = (group: THREE.Group, def: ReturnType<typeof getObjectDef>): void => {
     if (!def) return;
-    // Moss patches sit flush and already carry a contact fringe; everything else gets a skirt.
+    // Moss patches sit flush and already carry their own feathered fringe; no skirt.
     if (def.id === 'moss-patch' || def.id === 'moss-twin') return;
-    // Real-world size: skirt diameter ≈ 3.3 x object footprint (extended soft soil/moss blend).
-    const radius = def.footprint * 1.65;
+    // O4/O4b: rocks sit IN a mounded moss island (radius ≈ 1.38 x rock footprint, 40 mm
+    // cushion dome) instead of a flat dark decal. Real-world size: island dia 0.28-0.83 m
+    // for small/medium/large rocks. The 45 mm alpha-feather rim sits at the sand plane
+    // (geometry rim at +0.5 mm) so the cushion dissolves into the sand without a hard cut.
+    if (isRockType(def.id)) {
+      const island = createRockMossIsland(def.footprint);
+      island.position.y = 0;
+      group.add(island);
+      return;
+    }
+    // Real-world size: skirt diameter ≈ 3.1 x object footprint (soft feathered soil/moss blend).
+    const radius = def.footprint * 1.55;
     const decal = new THREE.Mesh(new THREE.CircleGeometry(radius, 28), getSkirtMaterial());
     decal.name = 'contact-skirt';
     decal.rotation.x = -Math.PI / 2;
@@ -2551,6 +2592,170 @@ async function boot(): Promise<void> {
           footprint: def.footprint,
         };
       }),
+    auditGrounding: (type) => {
+      const def = getObjectDef(type);
+      if (!def) return null;
+      // Build a throwaway placed group (no scene/state/sand mutation) and report its O4 grounding.
+      const g = createPlacedGroup({ id: 'audit', type, x: 0, z: 0, rotationY: 0, scale: 1 });
+      const island = g.getObjectByName('moss-island');
+      const skirt = g.getObjectByName('contact-skirt');
+      const fringe = g.getObjectByName('moss-fringe') as THREE.Mesh | undefined;
+      const clumps = g.getObjectByName('moss-clumps') as THREE.InstancedMesh | undefined;
+      const ib = island ? measureGroupBounds(island) : null;
+      const gb = measureGroupBounds(g);
+      let cushionPeak = 0;
+      const baseY = g.position.y; // createPlacedGroup seats the group on the sand (SAND_BASE_Y)
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && /^moss-(cushion|satellite|lobe|island-cushion|island-lobe)$/.test(m.name)) {
+          m.updateWorldMatrix(true, false);
+          const p = m.geometry.getAttribute('position');
+          const v = new THREE.Vector3();
+          for (let i = 0; i < p.count; i++) {
+            v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(m.matrixWorld);
+            const localY = v.y - baseY;
+            if (localY > cushionPeak) cushionPeak = localY;
+          }
+        }
+      });
+      // O4b island audit (rocks): sample the 96x16 cushion mesh in polar bins and compare it
+      // with the rock silhouette (rock-body vertices transformed to group-local space, where
+      // y = 0 is the sand plane). Reports:
+      //  - centrePeak: cushion height at the island centre above sand (target 0.030-0.045)
+      //  - collarMean / collarMin / collarMax: cushion height where the rock base sits
+      //    (target 0.015-0.025 = moss collar up the rock face)
+      //  - wrap: fraction of perimeter angles whose collar lies in 0.012-0.030 m (target >= 0.8)
+      //  - tuck: min over angles of (island rim radius - rock max silhouette radius) (target >= 0.05)
+      let islandAudit: {
+        centrePeak: number;
+        collarMean: number;
+        collarMin: number;
+        collarMax: number;
+        wrap: number;
+        tuck: number;
+      } | null = null;
+      const islandMain = g.getObjectByName('moss-island-cushion') as THREE.Mesh | undefined;
+      const rockBody = g.getObjectByName('rock-body') as THREE.Mesh | undefined;
+      if (island && islandMain && rockBody) {
+        g.updateMatrixWorld(true);
+        const invG = new THREE.Matrix4().copy(g.matrixWorld).invert();
+        const mIsl = new THREE.Matrix4().multiplyMatrices(invG, islandMain.matrixWorld);
+        const mRock = new THREE.Matrix4().multiplyMatrices(invG, rockBody.matrixWorld);
+        const ip = islandMain.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const SEG = 96;
+        const RINGS = 16;
+        const ringY: number[][] = [];
+        const ringR: number[][] = [];
+        for (let j = 1; j <= RINGS; j++) {
+          ringY[j] = [];
+          ringR[j] = [];
+          for (let s = 0; s < SEG; s++) {
+            const v = new THREE.Vector3().fromBufferAttribute(ip, 1 + (j - 1) * SEG + s).applyMatrix4(mIsl);
+            ringY[j][s] = v.y;
+            ringR[j][s] = Math.hypot(v.x, v.z);
+          }
+        }
+        // Sample the rock base in 24 coarse sectors (15 deg) so sparse vertex tessellation
+        // doesn't alias the collar measurement: baseR = widest rock radius at y <= 0.05 m
+        // (where the rock meets the moss), maxR = widest silhouette radius at any height.
+        const NS = 24;
+        const baseR = new Float32Array(NS);
+        const maxR = new Float32Array(NS);
+        const rp = rockBody.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const v = new THREE.Vector3();
+        for (let i = 0; i < rp.count; i++) {
+          v.fromBufferAttribute(rp, i).applyMatrix4(mRock);
+          const r = Math.hypot(v.x, v.z);
+          if (r < 1e-4) continue;
+          let a = Math.atan2(v.z, v.x);
+          if (a < 0) a += Math.PI * 2;
+          const k = Math.floor((a / (Math.PI * 2)) * NS) % NS;
+          if (r > maxR[k]) maxR[k] = r;
+          if (v.y <= 0.05 && r > baseR[k]) baseR[k] = r;
+        }
+        // Interpolate the island cushion at angle theta: rim radius R(theta) and height at rc.
+        const rimAndHeight = (theta: number, rc: number): { rim: number; y: number } => {
+          const a = ((theta % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const f = (a / (Math.PI * 2)) * SEG;
+          const s0 = Math.floor(f) % SEG;
+          const s1 = (s0 + 1) % SEG;
+          const w = f - Math.floor(f);
+          const ringAt = (j: number): { r: number; y: number } => ({
+            r: ringR[j][s0] * (1 - w) + ringR[j][s1] * w,
+            y: ringY[j][s0] * (1 - w) + ringY[j][s1] * w,
+          });
+          const rim = ringAt(RINGS).r;
+          if (rc >= rim) return { rim, y: 0 };
+          for (let j = 1; j < RINGS; j++) {
+            const r0 = ringAt(j).r;
+            const r1 = ringAt(j + 1).r;
+            if (rc <= r1) {
+              const y0 = ringAt(j).y;
+              const y1 = ringAt(j + 1).y;
+              const t = Math.max(0, Math.min(1, (rc - r0) / Math.max(1e-6, r1 - r0)));
+              return { rim, y: y0 * (1 - t) + y1 * t };
+            }
+          }
+          return { rim, y: 0 };
+        };
+        const vCentre = new THREE.Vector3().fromBufferAttribute(ip, 0).applyMatrix4(mIsl);
+        let sum = 0;
+        let cMin = Infinity;
+        let cMax = -Infinity;
+        let wrapped = 0;
+        let tuckMin = Infinity;
+        let n = 0;
+        for (let k = 0; k < NS; k++) {
+          const theta = ((k + 0.5) / NS) * Math.PI * 2;
+          const rc = baseR[k] || maxR[k];
+          if (rc <= 0) continue;
+          const { rim, y } = rimAndHeight(theta, rc);
+          sum += y;
+          n++;
+          cMin = Math.min(cMin, y);
+          cMax = Math.max(cMax, y);
+          if (y >= 0.015 && y <= 0.03) wrapped++;
+          if (maxR[k] > 0) tuckMin = Math.min(tuckMin, rim - maxR[k]);
+        }
+        islandAudit = {
+          centrePeak: Number(vCentre.y.toFixed(4)),
+          collarMean: n ? Number((sum / n).toFixed(4)) : 0,
+          collarMin: n ? Number(cMin.toFixed(4)) : 0,
+          collarMax: n ? Number(cMax.toFixed(4)) : 0,
+          wrap: n ? Number((wrapped / n).toFixed(3)) : 0,
+          tuck: Number.isFinite(tuckMin) ? Number(tuckMin.toFixed(4)) : 0,
+        };
+      }
+      const fm = fringe ? (fringe.material as THREE.MeshStandardMaterial) : null;
+      const img = fm?.map?.image as HTMLCanvasElement | undefined;
+      const out = {
+        type,
+        hasIsland: !!island,
+        hasSkirt: !!skirt,
+        hasContactShadow: !!g.getObjectByName('moss-contact-shadow'),
+        islandAudit,
+        island: ib ? { w: ib.w, d: ib.d, top: ib.top } : null,
+        fringe: fringe && fm
+          ? {
+              alphaTest: fm.alphaTest,
+              doubleSide: fm.side === THREE.DoubleSide,
+              hasMap: !!fm.map,
+              mapIsCanvas: !!img && img.tagName === 'CANVAS',
+              mapW: img?.width ?? 0,
+              mapH: img?.height ?? 0,
+              verts: fringe.geometry.getAttribute('position')?.count ?? 0,
+              castShadow: fringe.castShadow,
+            }
+          : null,
+        clumps: clumps ? { isInstanced: !!clumps.isInstancedMesh, count: clumps.count } : null,
+        cushionPeak: Number(cushionPeak.toFixed(4)),
+        boundsTop: Number(gb.top.toFixed(4)),
+        boundsW: Number(gb.w.toFixed(4)),
+        boundsD: Number(gb.d.toFixed(4)),
+      };
+      disposeGroup(g);
+      return out;
+    },
     getCurrentName: () => currentGardenName,
     getLighting: () => currentLighting,
     setLighting: (preset: LightingPreset) => applyLightingPreset(preset),

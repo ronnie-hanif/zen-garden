@@ -630,6 +630,72 @@ async function main() {
       );
       check('Bamboo fence segment is 1.0 m long × 0.35 m tall', Math.abs(A['bamboo-fence'].w - 1.0) <= 0.005 && Math.abs(A['bamboo-fence'].top - 0.35) <= 0.004, fmt('bamboo-fence'));
 
+      // O4/O4b: moss patches read as mounded islands (peak ≥ 10 mm, ≤ 15 mm cap) with an
+      // alpha-cutout sprig fringe + ≥ 800 instanced micro-tufts; rocks sit IN a real moss
+      // cushion dome (centre peak 0.030-0.045 m, hip collar 0.015-0.025 m, ≥80% of the large
+      // rock base perimeter wrapped, ≥0.05 m tucked under the rock silhouette); non-rock
+      // objects keep the softened contact skirt.
+      const o4Info = await page.evaluate(() => ({
+        patch: window.__zen.auditGrounding('moss-patch'),
+        twin: window.__zen.auditGrounding('moss-twin'),
+        rock: window.__zen.auditGrounding('rock-round-large'),
+        rockMedium: window.__zen.auditGrounding('rock-round-medium'),
+        rockSmall: window.__zen.auditGrounding('rock-round-small'),
+        lantern: window.__zen.auditGrounding('stone-lantern'),
+      }));
+      const mossIslandOk = (m) =>
+        !!m &&
+        !m.hasIsland &&
+        !m.hasSkirt &&
+        m.cushionPeak >= 0.01 &&
+        m.boundsTop <= 0.015 &&
+        Math.abs(m.boundsW - 0.4) <= 0.004 &&
+        Math.abs(m.boundsD - 0.4) <= 0.004 &&
+        !!m.fringe &&
+        m.fringe.alphaTest >= 0.3 &&
+        m.fringe.doubleSide &&
+        m.fringe.hasMap &&
+        m.fringe.mapIsCanvas &&
+        m.fringe.mapW === 512 &&
+        m.fringe.mapH === 512 &&
+        m.fringe.verts >= 300 &&
+        m.fringe.castShadow &&
+        !!m.clumps &&
+        m.clumps.isInstanced &&
+        m.clumps.count >= 800;
+      const rockDomeOk = (r, { requireWrapTuck = false } = {}) => {
+        const ia = r?.islandAudit;
+        if (!r || !ia) return false;
+        const ok =
+          r.hasIsland &&
+          !r.hasSkirt &&
+          ia.centrePeak >= 0.03 &&
+          ia.centrePeak <= 0.045 &&
+          ia.collarMean >= 0.015 &&
+          ia.collarMean <= 0.025 &&
+          ia.collarMin >= 0.012 &&
+          ia.collarMax <= 0.03;
+        if (!ok) return false;
+        if (requireWrapTuck) return ia.wrap >= 0.8 && ia.tuck >= 0.05;
+        return true;
+      };
+      const o4Checks = {
+        patch: mossIslandOk(o4Info.patch),
+        twin: mossIslandOk(o4Info.twin),
+        rockIsland:
+          rockDomeOk(o4Info.rock, { requireWrapTuck: true }) &&
+          Math.abs((o4Info.rock.island?.w ?? 0) - 0.3 * 1.38 * 2) <= 0.02 &&
+          Math.abs((o4Info.rock.island?.d ?? 0) - 0.3 * 1.38 * 2) <= 0.02,
+        rockMediumIsland: rockDomeOk(o4Info.rockMedium),
+        rockSmallIsland: rockDomeOk(o4Info.rockSmall),
+        lanternSkirt: !!o4Info.lantern && o4Info.lantern.hasSkirt && !o4Info.lantern.hasIsland,
+      };
+      check(
+        'O4b: moss patches/twin are mounded islands (peak ≥ 10 mm, ≤ 15 mm cap, 0.400 m span) with alpha-cutout sprig fringe + ≥ 800 instanced micro-tufts; rocks sit IN a 30-45 mm moss cushion dome with a 15-25 mm collar, ≥80% wrapped + ≥50 mm tuck on the large rock; non-rock objects keep the soft skirt',
+        Object.values(o4Checks).every(Boolean),
+        `failed [${Object.entries(o4Checks).filter(([, v]) => !v).map(([k]) => k).join(', ')}] | patch ${JSON.stringify(o4Info.patch)} | twin ${JSON.stringify(o4Info.twin)} | rock ${JSON.stringify(o4Info.rock)} | rockM ${JSON.stringify(o4Info.rockMedium)} | rockS ${JSON.stringify(o4Info.rockSmall)} | lantern ${JSON.stringify(o4Info.lantern)}`,
+      );
+
       // Place via the real UI: arm a library card, click the sand.
       const beforePlaceCenter = await page.evaluate(() => window.__zen.sand.getHeight(0.3, 0.15));
       await page.click('#object-library .lib-card[data-object-id="rock-round-medium"]');

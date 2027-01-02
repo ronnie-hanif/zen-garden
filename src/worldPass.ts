@@ -113,11 +113,109 @@ function slabGeometry(width: number, depth: number, thickness: number): THREE.Bu
   return new THREE.BoxGeometry(width, thickness, depth);
 }
 
-/** One moss tuft: a squashed dome of radius `radius` (0.08-0.16 m). */
-function tuftGeometry(radius: number): THREE.BufferGeometry {
+/**
+ * One moss tuft (O4): irregular lumpy cushion mound, radius 0.06-0.11 m,
+ * rising to 0.84-0.98 x radius (top ~0.050-0.108 m above ground) with its
+ * base embedded 6 mm into the ground so no rim floats. UV sphere mapping
+ * carries the moss albedo; vertex colours shade the damp rim and pale crown.
+ */
+function tuftGeometry(radius: number, seed: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(radius, 14, 9);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const rng = mulberry32(seed);
+  const ph1 = rng() * Math.PI * 2;
+  const ph2 = rng() * Math.PI * 2;
+  const ph3 = rng() * Math.PI * 2;
+  const yaw = rng() * Math.PI * 2;
+  const stretchX = 0.9 + rng() * 0.28; // 0.90-1.18 anisotropic outline
+  const height = radius * (0.84 + rng() * 0.14); // 0.84-0.98 x radius tall mound
+  // Scale the unit sphere's y so bottom = -0.006 m (buried) and top = `height`.
+  const kY = (height + 0.006) / (2 * radius);
+  const dy = (height - 0.006) / 2;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const theta = Math.atan2(z, x);
+    const ry = y / radius;
+    const lump =
+      1 +
+      0.14 * Math.sin(3 * theta + ph1 + ry * 1.8) +
+      0.09 * Math.sin(5 * theta + ph2 - ry * 2.6) +
+      0.06 * Math.sin(8 * theta + ph3 + ry * 4.1);
+    const nx = x * lump * stretchX;
+    const nz = (z * lump) / stretchX;
+    const ny = y * kY + dy;
+    pos.setXYZ(i, nx * cy - nz * sy, ny, nx * sy + nz * cy);
+    // Darker damp rim -> pale sage crown; all values < 1 (no pure white).
+    const t = Math.max(0, Math.min(1, ny / height));
+    const crown = t * t * (3 - 2 * t);
+    const shade = 0.7 + 0.27 * crown + 0.035 * Math.sin(theta * 5 + ph1);
+    colors[i * 3] = shade * 0.96;
+    colors[i * 3 + 1] = shade;
+    colors[i * 3 + 2] = shade * 0.86;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  pos.needsUpdate = true;
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Hero-tree blossom card dome: squashed sphere, radius `radius` m, half-height 0.5 x radius. */
+function blossomCardGeometry(radius: number): THREE.BufferGeometry {
   const g = new THREE.SphereGeometry(radius, 8, 6);
   g.scale(1, 0.5, 1); // dome squashed to roughly half its radius in height
   return g;
+}
+
+/**
+ * 512x512 tileable moss-cushion albedo canvas (procedural, no image files):
+ * mottled sage/olive moss dabs — dark damp crevices, mid sage body, pale
+ * sunlit tips — wrapped at the tile edges (RepeatWrapping). SRGB, anisotropy 8.
+ */
+function makeMossTuftTexture(seed = 1307): THREE.CanvasTexture {
+  const S = 512; // 512 px canvas
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable');
+  ctx.fillStyle = '#50683f';
+  ctx.fillRect(0, 0, S, S);
+  const rnd = mulberry32(seed);
+  const tones = ['#3f5634', '#4c6440', '#5a7449', '#667f53', '#738c5d', '#82996a', '#465d3b'];
+  // ~1600 soft moss dabs (3-12 px, 0.4-3.6 cm-scale mottling), 3x3 wrapped at edges.
+  for (let i = 0; i < 1600; i++) {
+    const px = rnd() * S;
+    const py = rnd() * S;
+    const pr = 3 + rnd() * 9;
+    const flat = 0.55 + rnd() * 0.4;
+    const rot = rnd() * Math.PI;
+    ctx.fillStyle = tones[Math.floor(rnd() * tones.length)];
+    ctx.globalAlpha = 0.35 + rnd() * 0.4;
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        const dx = px + ox * S;
+        const dy = py + oy * S;
+        if (dx + pr < 0 || dx - pr > S || dy + pr < 0 || dy - pr > S) continue;
+        ctx.beginPath();
+        ctx.ellipse(dx, dy, pr, pr * flat, rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 // ---------------------------------------------------------------------------
@@ -751,11 +849,12 @@ function buildWallCoping(pavingMat: THREE.MeshStandardMaterial): THREE.Mesh {
 // ---------------------------------------------------------------------------
 
 /**
- * 36 moss tufts, each a squashed dome of radius 0.08–0.16 m, scattered across
- * the perimeter ground outside the tray footprint (half 1.6 x 1.1). Merged into
- * one mesh → one draw call. Real-world sizes in metres below.
+ * 28 moss tufts (O4), each a lumpy textured cushion mound of radius 0.06-0.11 m
+ * (top 0.050-0.108 m above ground), scattered across the perimeter ground
+ * outside the tray footprint (half 1.6 x 1.1). Merged into one mesh → one draw
+ * call. Real-world sizes in metres below.
  */
-function buildMossTufts(foliageMat: THREE.MeshStandardMaterial): THREE.Group {
+function buildMossTufts(mossMat: THREE.MeshStandardMaterial): THREE.Group {
   const group = new THREE.Group();
   group.name = 'moss-tufts';
   const rnd = mulberry32(101); // deterministic scatter seed
@@ -768,15 +867,16 @@ function buildMossTufts(foliageMat: THREE.MeshStandardMaterial): THREE.Group {
     const x = -APRON_EDGE_X + rnd() * (APRON_EDGE_X * 2); // perimeter x, ±2.75 m
     const z = -APRON_EDGE_Z + rnd() * (APRON_EDGE_Z * 2); // perimeter z, ±2.25 m
     if (Math.abs(x) <= TRAY_HALF_W && Math.abs(z) <= TRAY_HALF_D) continue; // inside tray → skip
-    const radius = TUFT_MIN + rnd() * (TUFT_MAX - TUFT_MIN); // 0.08–0.16 m dome radius
-    const g = tuftGeometry(radius);
-    // Dome centre y so the base sits on the ground (y = 0).
-    g.translate(x, radius * 0.5, z);
+    const radius = TUFT_MIN + rnd() * (TUFT_MAX - TUFT_MIN); // 0.06-0.11 m cushion radius
+    const g = tuftGeometry(radius, 4000 + placed * 37);
+    // tuftGeometry already puts the base at y = -0.006 m (buried); only set x/z.
+    g.translate(x, 0, z);
     geos.push(g);
     placed++;
   }
-  const merged = mergeGeometries(geos); // merge 36 domes → one geometry, one draw call
-  const mesh = new THREE.Mesh(merged, foliageMat);
+  const merged = mergeGeometries(geos); // merge 28 cushions → one geometry, one draw call
+  for (const g of geos) g.dispose(); // merged owns its buffers now
+  const mesh = new THREE.Mesh(merged, mossMat);
   mesh.name = 'moss-tufts-mesh';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -903,9 +1003,9 @@ function buildDeckMossClusters(mossMat: THREE.MeshStandardMaterial): THREE.Group
   for (let i = 0; i < cornerXZ.length; i++) {
     const [cx, cz] = cornerXZ[i];
     const radius = TUFT_MIN + rnd() * (TUFT_MAX - TUFT_MIN); // 0.06-0.11 m cushion radius
-    const g = tuftGeometry(radius);
-    // tuftGeometry is centred at y=0; lift so its base sits on the deck top.
-    g.translate(cx, DECK_TOP_Y + radius * 0.5, cz);
+    const g = tuftGeometry(radius, 3000 + i * 41);
+    // O4 tuftGeometry puts the base at y=-0.006 m (buried); lift to the deck surface.
+    g.translate(cx, DECK_TOP_Y, cz);
     geos.push(g);
   }
   const merged = mergeGeometries(geos); // merge deck-seam cushions → one geometry, one draw call
@@ -1128,7 +1228,7 @@ function buildHeroTree(
     // Canopy height above the trunk top (trunkH + 0.3 .. trunkH + 1.3).
     const y = trunkH + 0.3 + rnd() * 1.0;
     const radius = 0.12 + rnd() * 0.1; // 0.12–0.22 m blossom card dome radius
-    const g = tuftGeometry(radius); // squashed dome (blossom card)
+    const g = blossomCardGeometry(radius); // squashed dome (blossom card)
     // Card centre y at canopy height so the base sits at y.
     g.translate(x, y, z);
     // Alternate the two blossom tints (A = #e8b4c4, B = #f2d4d9).
@@ -1175,7 +1275,12 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   // b4a145a absorbed: distinct texture repeat per ground builder breaks the shared grid.
   const pavingMat = pavingMaterial(textures.paving, [4, 4]); // walls/coping base paving repeat
   const woodMat = woodMaterial(textures.wood, [2, 1]); // base wood repeat
-  const foliageMat = foliageMaterial('#5f7a45'); // moss/fern ground flora tint (colour-only)
+  const foliageMat = foliageMaterial('#5f7a45'); // fern frond tint (colour-only)
+  // O4: moss tufts get their own textured sage albedo + Leaf001 normal + vertex colours
+  // (no more flat bright-green smooth domes), tinted per lighting preset in update().
+  const mossTuftMat = foliageMaterial('#e6ead4', makeMossTuftTexture(1307), textures.foliageNormal);
+  mossTuftMat.vertexColors = true;
+  mossTuftMat.normalScale.set(0.35, 0.35);
   // O3 iter 3: hedge core canopy is a 512 tileable sage canvas built from a
   // luminance-cutout Leaf001 source (no black boxes); conifers use crossed
   // alpha-cutout ragged conifer sprite cards; hedge sprig cards break the
@@ -1205,11 +1310,12 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
   root.add(buildWallCoping(pavingMat));
   root.add(buildWallPosts(woodMat));
   root.add(buildEngawaDeck(woodMat));
-  // Item 2 (b4a145a): deck-seam moss cushions at the engawa deck corners (on deck top).
-  root.add(buildDeckMossClusters(foliageMat));
+  // Item 2 (b4a145a): deck-seam moss cushions at the engawa deck corners (on deck top),
+  // using the textured O4 moss-cushion material so they read as moss (not flat green domes).
+  root.add(buildDeckMossClusters(mossTuftMat));
 
   // W3: edge flora — moss tufts + fern cards. Merged geometries -> one draw call each.
-  root.add(buildMossTufts(foliageMat));
+  root.add(buildMossTufts(mossTuftMat));
   root.add(buildFernCards(foliageMat));
 
   // W3/O3: background flora — textured irregular hedges (+ silhouette sprigs),
@@ -1252,8 +1358,15 @@ export function createWorldPassEnvironment(textures: WorldPassTextureSet): World
     golden: '#fff2da',
     moonlit: '#aebfae',
   };
+  const mossTint: Record<LightingPreset, string> = {
+    morning: '#edf2dc',
+    noon: '#e6ead4',
+    golden: '#f2e8c6',
+    moonlit: '#a7b49c',
+  };
   const update = (preset: LightingPreset): void => {
     foliageMat.color.set(foliageTint[preset]);
+    mossTuftMat.color.set(mossTint[preset]);
     floraMat.color.set(floraTint[preset]);
     sprigMat.color.set(floraTint[preset]);
     coniferMat.color.set(floraTint[preset]);
