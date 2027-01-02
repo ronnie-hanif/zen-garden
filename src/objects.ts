@@ -542,7 +542,10 @@ interface RockLook {
 const ROCK_LOOKS: Record<string, RockLook> = {
   'round-small': { seed: 2.3, moss: 0.42, warm: [1.03, 0.97, 0.89], cool: [0.9, 0.93, 0.96] },
   'round-medium': { seed: 5.1, moss: 0.68, warm: [1.0, 0.97, 0.9], cool: [0.87, 0.93, 0.9] },
-  'round-large': { seed: 8.4, moss: 0.92, warm: [0.98, 0.96, 0.9], cool: [0.85, 0.91, 0.84] },
+  // O5: hero rock (0.55 m) warm micro-fix — slightly warmer tints so the boulder reads
+  // warm under Moonlit's cool slate palette (sun #b3c8f2, hemi #3d4a68). Warm lift
+  // +0.02 on R/G/B keeps the stone from going too cold at night.
+  'round-large': { seed: 8.4, moss: 0.92, warm: [1.0, 0.98, 0.92], cool: [0.85, 0.91, 0.84] },
   'flat-small': { seed: 11.2, moss: 0.36, warm: [1.03, 0.95, 0.86], cool: [0.9, 0.91, 0.94] },
   'flat-medium': { seed: 14.7, moss: 0.62, warm: [0.98, 0.96, 0.9], cool: [0.86, 0.92, 0.9] },
   'flat-large': { seed: 17.9, moss: 0.86, warm: [0.97, 0.95, 0.88], cool: [0.84, 0.9, 0.86] },

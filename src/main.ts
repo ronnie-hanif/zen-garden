@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { WebGPURenderer } from 'three/webgpu';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { PMREMGenerator, RenderPipeline, type WebGPURenderer } from 'three/webgpu';
+import { pass, mrt, output, emissive } from 'three/tsl';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import './style.css';
 import { AmbientAudio } from './audio';
 import { LIGHTING_PRESETS, applyLighting, lanternGlow, type LightingPreset } from './lighting';
@@ -279,6 +282,28 @@ async function boot(): Promise<void> {
   let currentLighting: LightingPreset = 'noon';
   let lightingUIHook: ((preset: LightingPreset) => void) | null = null;
 
+  // O5: procedural scene.environment — PMREM from RoomEnvironment. Gives PBR materials
+  // (rocks/stone/water) real environment reflections instead of a flat unlit look. Works on
+  // both renderer paths (WebGPU and WebGL2 fallback). RoomEnvironment is procedural (no downloads).
+  // O5-fix: the WebGPU-path PMREMGenerator (three/webgpu) calls renderer.hasInitialized(), which
+  // WebGLRenderer lacks — so on the forced-WebGL path we use the core THREE.PMREMGenerator (from
+  // 'three'), which works with WebGLRenderer directly and never throws. scene.environment stays
+  // set on BOTH paths, preserving the O5 intent.
+  if (info.kind === 'webgpu') {
+    // O5: PMREMGenerator from three/webgpu accepts generic Renderer at runtime;
+    // @types/three's strict Renderer interface blocks the union type, so cast.
+    const pmrem = new PMREMGenerator(renderer as any);
+    const roomEnv = new RoomEnvironment();
+    scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+    pmrem.dispose();
+  } else {
+    // Forced WebGL path: core THREE.PMREMGenerator works with WebGLRenderer, no hasInitialized() throw.
+    const pmrem = new THREE.PMREMGenerator(renderer as THREE.WebGLRenderer);
+    const roomEnv = new RoomEnvironment();
+    scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+    pmrem.dispose();
+  }
+
   // Ethereal world + atmosphere: silhouettes, overhanging branch, sun halo, drifting particles.
   const world = createWorldDressing(scene);
   const particles = new AtmosphereParticles(scene);
@@ -319,6 +344,24 @@ async function boot(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.03, 80);
   camera.position.copy(VIEWS.reset.position);
 
+  // O5: emissive-only bloom via RenderPipeline + MRT — WebGPU path only.
+  // MRT pattern from BloomNode.js doc comment: scenePass.setMRT(mrt({ output, emissive }))
+  // → scenePassColor = scenePass.getTextureNode('output'), emissivePass = scenePass.getTextureNode('emissive'),
+  // bloomPass = bloom(emissivePass), renderPipeline.outputNode = scenePassColor.add(bloomPass).
+  // Forced-WebGL path keeps the existing fake additive sprite (sunGlow in src/world.ts).
+  let renderPipeline: RenderPipeline | null = null;
+  if (info.kind === 'webgpu') {
+    // RenderPipeline constructor takes generic Renderer; @types/three's strict Renderer interface
+    // blocks the union type, so cast to any.
+    renderPipeline = new RenderPipeline(renderer as any);
+    const scenePass = pass(scene, camera);
+    scenePass.setMRT(mrt({ output, emissive }));
+    const scenePassColor = scenePass.getTextureNode('output');
+    const emissivePass = scenePass.getTextureNode('emissive');
+    const bloomPass = bloom(emissivePass);
+    renderPipeline.outputNode = scenePassColor.add(bloomPass);
+  }
+
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(VIEWS.reset.target);
   // Ethereal camera feel: heavier damping + slower orbit/zoom/pan so nothing ever snaps.
@@ -357,14 +400,19 @@ async function boot(): Promise<void> {
   // engawa deck wood. Awaited before the first render so WebGPURenderer never uploads an
   // incomplete HTMLImageElement. Local files under ./textures/world/ copied into dist/.
   const worldTexLoader = new THREE.TextureLoader();
-  const worldPaving = await worldTexLoader.loadAsync('./textures/world/paving138_color.jpg');
-  const worldSoilColor = await worldTexLoader.loadAsync('./textures/world/ground048_color.jpg');
-  const worldSoilNormal = await worldTexLoader.loadAsync('./textures/world/ground048_normal.jpg');
-  const worldSoilRoughness = await worldTexLoader.loadAsync('./textures/world/ground048_roughness.jpg');
-  const worldWood = await worldTexLoader.loadAsync('./textures/world/wood064_color.jpg');
-  // O3: CC0 Leaf001 foliage albedo + normal for textured hedges/conifers (CREDITS.md).
-  const worldFoliage = await worldTexLoader.loadAsync('./textures/world/leaf001_color.jpg');
-  const worldFoliageNormal = await worldTexLoader.loadAsync('./textures/world/leaf001_normal.jpg');
+  // O5-fix: parallelize the 7 world texture loads with Promise.all so boot() reaches the
+  // render loop inside the selftest's 20s window. Sequential awaits were stacking ~14s of
+  // decode time onto the critical path and starving the ready signal.
+  const [worldPaving, worldSoilColor, worldSoilNormal, worldSoilRoughness, worldWood, worldFoliage, worldFoliageNormal] = await Promise.all([
+    worldTexLoader.loadAsync('./textures/world/paving138_color.jpg'),
+    worldTexLoader.loadAsync('./textures/world/ground048_color.jpg'),
+    worldTexLoader.loadAsync('./textures/world/ground048_normal.jpg'),
+    worldTexLoader.loadAsync('./textures/world/ground048_roughness.jpg'),
+    worldTexLoader.loadAsync('./textures/world/wood064_color.jpg'),
+    // O3: CC0 Leaf001 foliage albedo + normal for textured hedges/conifers (CREDITS.md).
+    worldTexLoader.loadAsync('./textures/world/leaf001_color.jpg'),
+    worldTexLoader.loadAsync('./textures/world/leaf001_normal.jpg'),
+  ]);
   for (const tex of [worldPaving, worldSoilColor, worldWood, worldFoliage]) tex.colorSpace = THREE.SRGBColorSpace;
   for (const tex of [worldPaving, worldSoilColor, worldSoilNormal, worldSoilRoughness, worldWood, worldFoliage, worldFoliageNormal]) {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -516,8 +564,12 @@ async function boot(): Promise<void> {
   // CanvasTexture is complete before the material is created — safe on WebGPU and the
   // WebGLRenderer fallback (both consume the vertexColors + texture path, no GLSL hooks).
   const sandAssetLoader = new THREE.TextureLoader();
-  const sandAlbedoRaw = await sandAssetLoader.loadAsync('./textures/sand/ground054_color.jpg');
-  const sandNormal = await sandAssetLoader.loadAsync('./textures/sand/ground054_normal.jpg');
+  // O5-fix: decode the two sand textures concurrently so the albedo + normal finish
+  // together instead of serially, keeping boot inside the selftest ready-signal window.
+  const [sandAlbedoRaw, sandNormal] = await Promise.all([
+    sandAssetLoader.loadAsync('./textures/sand/ground054_color.jpg'),
+    sandAssetLoader.loadAsync('./textures/sand/ground054_normal.jpg'),
+  ]);
   sandNormal.wrapS = sandNormal.wrapT = THREE.RepeatWrapping;
   // Finer repeat keeps Ground054 grain-scale detail at the 0.3 m close-up instead of
   // reading as coarse dune craters.
@@ -2034,7 +2086,8 @@ async function boot(): Promise<void> {
     try {
       syncSandSurface();
       controls.update();
-      renderer.render(scene, camera);
+      // O5: WebGPU path uses RenderPipeline MRT bloom; WebGL path keeps renderer.render.
+      renderPipeline ? renderPipeline.render() : renderer.render(scene, camera);
       const src = renderer.domElement as HTMLCanvasElement;
       const sw = src.width;
       const sh = src.height;
@@ -2905,7 +2958,8 @@ async function boot(): Promise<void> {
       refreshHistoryUI();
     }
 
-    renderer.render(scene, camera);
+    // O5: WebGPU path uses RenderPipeline MRT bloom; WebGL path keeps renderer.render.
+    renderPipeline ? renderPipeline.render() : renderer.render(scene, camera);
 
     frames++;
     if (now - fpsWindowStart >= 500) {
